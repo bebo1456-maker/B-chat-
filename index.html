@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111b18">
+<title>B.Chat</title>
+<style>
+:root{color-scheme:dark;--bg:#111b18;--surface:#192823;--raised:#243730;--line:#344a40;--text:#edf5ef;--muted:#b3c7bb;--accent:#b9edac;--accent-ink:#152819;--radius:20px;font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text)}
+body{overflow:hidden}
+#app{height:100dvh;max-width:780px;margin:auto;display:flex;flex-direction:column;position:relative;padding:20px clamp(22px,5vw,44px) 16px;overflow:hidden}
+html.hosted #app{padding-top:max(168px,var(--row-top,168px))}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:8px 15px;font-weight:650;touch-action:manipulation}
+button:hover{background:var(--raised)}
+button.is-down{transform:scale(.97)}
+button:disabled{opacity:.6;cursor:wait}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+button.primary:hover{background:#c9f4bf}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+input{width:100%;min-width:0;min-height:48px;padding:10px 13px;border:1px solid var(--line);border-radius:12px;background:#14221c}
+input::placeholder{color:var(--muted)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(29px,5vw,42px);line-height:1.12;letter-spacing:-.04em;overflow-wrap:anywhere}
+h2{font-size:20px}
+small,.quiet{color:var(--muted)}
+.brand,.toolbar,.row,.actions{display:flex;align-items:center;gap:12px}
+.brand{font-size:24px;font-weight:800;letter-spacing:-.055em}
+.mark{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--accent);color:var(--accent-ink);flex:none}
+.mark svg{width:29px;height:29px}
+.toolbar{flex:0 0 auto;justify-content:space-between;padding-bottom:16px}
+.badge{background:var(--raised);color:var(--accent);border-radius:99px;padding:4px 10px;font-size:14px;white-space:nowrap}
+.screen{min-height:0;flex:1;display:flex;flex-direction:column;gap:16px;overflow:auto;scrollbar-width:thin}
+.welcome{justify-content:center;padding:10px 0}
+.hero,.card{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:clamp(17px,5vw,30px)}
+.hero{background:radial-gradient(ellipse at top right,#355145,transparent 68%),var(--surface);display:grid;gap:21px}
+.hero h1{font-size:clamp(41px,8vw,65px)}
+.hero p{max-width:31ch;color:var(--muted)}
+.hero button{justify-self:start;padding-inline:21px}
+.actions{flex-wrap:wrap}
+.section-head{display:flex;align-items:center;gap:10px}
+.section-head h1{flex:1;min-width:0}
+.card form,.card label{display:grid;gap:9px}
+.card form{gap:15px}
+.card form button{justify-self:start}
+.card p + p{margin-top:6px}
+.profile-title{background:transparent;border:0;border-radius:8px;padding:0;text-align:start;font:inherit;letter-spacing:inherit;line-height:inherit}
+.profile-title:hover{background:transparent}
+.test-results{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}
+.test-results li{padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.test-results strong{color:var(--accent)}
+.test-results samp{display:block;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.directory{display:grid;gap:8px}
+.person{width:100%;min-width:0;text-align:start;border-radius:16px;padding:12px}
+.avatar{width:45px;height:45px;display:grid;place-items:center;background:var(--raised);color:var(--accent);font-size:20px;border-radius:50%;flex:none}
+.person-copy{min-width:0;flex:1}
+.person-copy b,.person-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.demo-label{font-size:12px;color:var(--accent)}
+.chat{overflow:hidden}
+.log{display:flex;flex-direction:column;gap:9px;flex:1;min-height:0;overflow:auto;padding:5px 1px 12px;direction:ltr;scrollbar-width:thin}
+.bubble{align-self:flex-start;max-width:86%;padding:9px 13px;background:var(--raised);border-radius:15px 15px 15px 4px;overflow-wrap:anywhere;white-space:pre-wrap}
+.bubble.mine{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-radius:15px 15px 4px 15px}
+.bubble time{display:block;font-size:12px;opacity:.78;text-align:right}
+.composer{flex:none;display:flex;gap:8px}
+.composer button{flex:none}
+.empty{padding:22px 14px;color:var(--muted);text-align:center;border:1px dashed var(--line);border-radius:16px}
+#banner{overflow-wrap:anywhere;padding:10px 14px;background:var(--raised);border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+#banner[hidden]{display:none}
+@media(max-height:620px){html.hosted #app{padding-top:98px}.welcome{justify-content:safe center}.toolbar{padding-bottom:10px}}
+@media(prefers-reduced-motion:reduce){button.is-down{transform:none}}
+</style>
+</head>
+<body>
+<main id="app" data-game-root>
+<p id="banner" role="status" hidden></p>
+<div id="view" class="screen" aria-label="B.Chat"></div>
+</main>
+<noscript>B.Chat requires JavaScript.</noscript>
+<script>
+const SUPABASE_URL = "https://gksvikkpendnbqeqazih.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_Rjkw7135pWksPgGKBAEoIA_yUPQygIp";
+
+(function () {
+  "use strict";
+
+  const ar = {
+    demo: "\u0648\u0636\u0639 \u062a\u062c\u0631\u064a\u0628\u064a"
+  };
+  const mark = '<span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><path d="M4 5h15a7 7 0 010 14H12l-7 5v-6a6 6 0 01-3-5V9q0-4 2-4Z"/><path opacity=".54" d="M14 21h6a9 9 0 009-9q3 9-2 12v5l-7-4h-6z"/></svg></span>';
+  const demoKey = "bchat.static.demo.v1";
+  const activeDemoKey = "bchat.static.demo.session.v1";
+  const app = document.getElementById("app");
+  const view = document.getElementById("view");
+  const banner = document.getElementById("banner");
+  let config = null;
+  let live = false;
+  let session = null;
+  let me = null;
+  let peer = null;
+  let screen = "title";
+  let poll = null;
+  let generation = 0;
+  let previews = [];
+  let people = [];
+  let messageSignature = null;
+  let refreshing = null;
+  let profileTaps = 0;
+  let testRunning = false;
+  const testSteps = [
+    "Sign up test account A",
+    "Sign up test account B",
+    "Sign in as A and send a message",
+    "Read B's conversation and find the message",
+    "Sign in as A again and read the directory"
+  ];
+  const testResults = testSteps.map(() => ({status:"Pending",detail:""}));
+
+  function show(text) {
+    banner.textContent = text || "";
+    banner.hidden = !text;
+  }
+
+  function error(err) {
+    show(err && err.message ? err.message : String(err));
+  }
+
+  function pressed(event) {
+    const button = event.target.closest("button");
+    if (button && !button.disabled) button.classList.add("is-down");
+  }
+
+  function release() {
+    app.querySelectorAll(".is-down").forEach(button => button.classList.remove("is-down"));
+  }
+
+var MABLE_HOST = {
+  canvas: { width: 504, height: 1092 },
+  menuBox: { x: 380, y: 0, width: 124, height: 160 },
+  safeTop: 98,
+  edgeGuard: 22,
+  topBarH: 52,
+  rowGap: 8,
+  // Sound toggle (games with audio): this size, at the bar's left end, centred
+  // on it; the bar's other items start soundGap after it.
+  soundSize: 44,
+  soundGap: 12,
+  // The bar's top may sit this far above the capsule's top, no further.
+  capsuleSlack: 4,
+  // Anything taller is a reserved box, not a capsule (32pt is ~45 px at most).
+  capsuleMaxH: 64,
+};
+
+function hostFinite(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+// A clamped { left, top, right, bottom, width, height } or null.
+function hostRect(left, top, right, bottom) {
+  var W = MABLE_HOST.canvas.width, H = MABLE_HOST.canvas.height;
+  if (![left, top, right, bottom].every(hostFinite)) return null;
+  var clamp = function (v, hi) { return Math.min(hi, Math.max(0, v)); };
+  var l = clamp(left, W), t = clamp(top, H), r = clamp(right, W), b = clamp(bottom, H);
+  if (!(r > l) || !(b > t)) return null;
+  return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+}
+
+// A real capsule: on the right half, near the top, capsule-sized.
+function hostCapsule(rect) {
+  var W = MABLE_HOST.canvas.width, H = MABLE_HOST.canvas.height;
+  if (!rect || rect.height > MABLE_HOST.capsuleMaxH || rect.left + rect.width / 2 < W / 2 || rect.top > H / 4) return null;
+  rect.menu = true;
+  return rect;
+}
+
+// The capsule from the synchronous host API, or null.
+function readMenuButton() {
+  try {
+    var api = window.mable && window.mable.getMenuButtonBoundingClientRect;
+    var rect = typeof api === 'function' ? api.call(window.mable) : null;
+    if (!rect) return null;
+    var right = hostFinite(rect.right) ? rect.right : rect.left + rect.width;
+    var bottom = hostFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+    return hostCapsule(hostRect(rect.left, rect.top, right, bottom));
+  } catch (_error) {
+    return null;
+  }
+}
+
+// The capsule from a mable:host-geometry payload, or null. `menu` is true
+// only for a role "menu" rect (a capsule host).
+function readHostGeometry(payload) {
+  if (!payload || !payload.canvas || !hostFinite(payload.canvas.width) || !hostFinite(payload.canvas.height)) return null;
+  var rects = Array.isArray(payload.occlusionRects) ? payload.occlusionRects : [];
+  var W = MABLE_HOST.canvas.width, H = MABLE_HOST.canvas.height;
+  var capsule = null;
+  for (var i = 0; i < rects.length; i++) {
+    var r = rects[i];
+    if (!r) continue;
+    var role = String(r.role || '');
+    if (role === 'edge-guard' || role.indexOf('browser-') === 0) continue;
+    var box = hostRect(r.x, r.y, r.x + r.width, r.y + r.height);
+    if (role === 'menu') {
+      var menu = hostCapsule(box);
+      if (menu) return menu;
+      continue;
+    }
+    // Position decides, not the role name: a back button on the right is part
+    // of the buttons there, and nothing on the left is.
+    if (!box || box.left + box.width / 2 < W / 2 || box.top > H / 4 || box.width * box.height > W * H * 0.05) continue;
+    capsule = capsule
+      ? hostRect(Math.min(capsule.left, box.left), Math.min(capsule.top, box.top), Math.max(capsule.right, box.right), Math.max(capsule.bottom, box.bottom))
+      : box;
+  }
+  return capsule;
+}
+
+// The top of the visible canvas from a mable:host-geometry payload (0 if none).
+function readVisibleTop(payload) {
+  var v = payload && payload.visibleRect;
+  return v && hostFinite(v.y) ? Math.min(MABLE_HOST.safeTop, Math.max(0, v.y)) : 0;
+}
+
+// Layout numbers for a capsule rect (null: the MENU_BOX fallback).
+function hostLayout(capsule, visibleTop) {
+  var h = MABLE_HOST, m = h.menuBox, W = h.canvas.width;
+  var menuBottom = m.y + m.height;
+  var round = function (v) { return Math.round(v * 10) / 10; };
+  var barH = h.topBarH, top, rowTop;
+  if (capsule && capsule.menu) {
+    // Centre on the capsule; shrink the bar rather than rise above capsule.top - 4.
+    barH = Math.min(h.topBarH, capsule.height + 2 * h.capsuleSlack);
+    top = Math.max(capsule.top + capsule.height / 2 - barH / 2, capsule.top - h.capsuleSlack, hostFinite(visibleTop) ? visibleTop : 0);
+    top = Math.min(top, menuBottom - barH);
+    rowTop = Math.max(capsule.bottom, top + barH) + h.rowGap;
+  } else {
+    // No capsule, or an older host's buttons: stay in y 98..160.
+    var min = h.safeTop + h.topBarH / 2, max = menuBottom - h.topBarH / 2;
+    var centre = capsule ? Math.min(max, Math.max(min, capsule.top + capsule.height / 2)) : min;
+    top = centre - barH / 2;
+    rowTop = menuBottom + h.rowGap;
+  }
+  top = round(top);
+  rowTop = round(rowTop);
+  var beside = rowTop < menuBottom + h.rowGap;
+  return {
+    menuBox: { left: m.x, top: m.y, right: m.x + m.width, bottom: menuBottom },
+    capsule: capsule,
+    rowCenter: round(top + barH / 2),
+    topBar: { left: h.edgeGuard, right: m.x - h.rowGap, top: top, bottom: round(top + barH) },
+    // Where a canvas-drawn sound toggle goes; other bar items from its right + soundGap.
+    // Never above the bar's top (a short capsule makes the bar shorter than 44).
+    soundButton: {
+      left: h.edgeGuard,
+      top: round(Math.max(top, top + barH / 2 - h.soundSize / 2)),
+      right: h.edgeGuard + h.soundSize,
+      bottom: round(Math.max(top, top + barH / 2 - h.soundSize / 2) + h.soundSize),
+    },
+    soundGap: h.soundGap,
+    rowTop: rowTop,
+    // Right edge of the second row: beside the menu box it stops at x 372.
+    rowRight: beside ? m.x - h.rowGap : W - h.edgeGuard,
+    safeTop: h.safeTop,
+    edgeGuard: h.edgeGuard,
+  };
+}
+
+function adoptHostGeometry(onChange) {
+  var root = document.documentElement;
+  var W = MABLE_HOST.canvas.width;
+  var legacy = null, visibleTop = 0;
+  var last = '';
+  function apply() {
+    var layout = hostLayout(readMenuButton() || legacy, visibleTop);
+    var bar = layout.topBar;
+    var key = [bar.top, bar.bottom, layout.rowTop, layout.rowRight].join();
+    if (key === last) return layout;
+    last = key;
+    root.style.setProperty('--top-bar-top', bar.top + 'px');
+    root.style.setProperty('--top-bar-h', Math.round((bar.bottom - bar.top) * 10) / 10 + 'px');
+    root.style.setProperty('--host-row-center', layout.rowCenter + 'px');
+    root.style.setProperty('--row-top', layout.rowTop + 'px');
+    root.style.setProperty('--row-right', W - layout.rowRight + 'px');
+    if (typeof onChange === 'function') onChange(layout);
+    return layout;
+  }
+  function receive(event) {
+    var payload = event && event.data;
+    if (!payload || payload.type !== 'mable:host-geometry' || payload.version !== 1) return;
+    legacy = readHostGeometry(payload);
+    visibleTop = readVisibleTop(payload);
+    apply();
+  }
+  window.addEventListener('message', receive);
+  window.addEventListener('resize', apply);
+  if (window.__mableHostGeometry) receive({ data: window.__mableHostGeometry });
+  try {
+    window.parent.postMessage({ type: 'mable:host-geometry-request', version: 1 }, '*');
+  } catch (_error) {
+    // No parent, or a parent that refuses the message. MENU_BOX stays in force.
+  }
+  apply();
+  return function () {
+    window.removeEventListener('message', receive);
+    window.removeEventListener('resize', apply);
+  };
+}
+
+  try {
+    document.addEventListener("pointerdown", pressed);
+    document.addEventListener("touchstart", pressed, {passive:true});
+    document.addEventListener("click", onClick);
+    document.addEventListener("submit", onSubmit);
+    for (const event of ["pointerup", "pointercancel", "touchend", "touchcancel"]) {
+      document.addEventListener(event, release);
+    }
+    window.addEventListener("pagehide", () => clearInterval(poll));
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && screen === "chat" && peer) openChat(peer.id);
+    });
+    config = readConfig();
+    live = !!config;
+    if (window.parent !== window || window.MableBoot || window.mable) {
+      document.documentElement.classList.add("hosted");
+      adoptHostGeometry();
+    }
+    if (window.Mable && window.Mable.persistence) {
+      window.Mable.persistence.register({resumeKind:"none"});
+    }
+    drawTitle();
+    if (window.MableBoot && window.MableBoot.ready) window.MableBoot.ready();
+    if (window.mableFirstFrame) window.mableFirstFrame();
+    if (window.mableGameReady) window.mableGameReady();
+  } catch (err) {
+    error(err);
+  }
+
+  function readConfig() {
+    const url = SUPABASE_URL.trim();
+    const key = SUPABASE_ANON_KEY.trim();
+    if (!url && !key) return null;
+    if (!url || !key) throw Error("Set both Supabase settings or clear both to use demo mode.");
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
+        parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw Error("Enter the HTTPS Supabase project URL without a path.");
+    }
+    if (!key.startsWith("sb_publishable_")) {
+      let role;
+      try {
+        const payload = key.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
+        role = JSON.parse(atob(payload)).role;
+      } catch (_) {}
+      if (role !== "anon") throw Error("Use a Supabase publishable key or a legacy anon key.");
+    }
+    return {base:parsed.origin,key,storage:"bchat.static.live:" + parsed.origin};
+  }
+
+  function escape(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+    })[char]);
+  }
+
+  function setScreen(next, html, classes = "") {
+    clearInterval(poll);
+    generation++;
+    refreshing = null;
+    screen = next;
+    view.className = "screen " + classes;
+    view.dataset.screen = next === "title" ? "title" : "gameplay";
+    view.innerHTML = html;
+    view.scrollTop = 0;
+  }
+
+  function modeBadge() {
+    return live ? "" : '<span class="badge" lang="ar" dir="rtl">' + ar.demo + "</span>";
+  }
+
+  function toolbar() {
+    return '<header class="toolbar"><div class="brand">' + mark + " B.Chat</div>" + modeBadge() + "</header>";
+  }
+
+  function heading(text) {
+    return '<div class="section-head"><button type="button" data-action="back">Back</button><h1>' +
+      escape(text) + "</h1></div>";
+  }
+
+  function drawTitle() {
+    me = null;
+    peer = null;
+    setScreen("title", '<section class="hero"><div class="brand">' + mark + " B.Chat " + modeBadge() +
+      '</div><h1>Your space<br>to talk.</h1><p>Find someone by name and start a private conversation.</p>' +
+      '<button type="button" class="primary" data-action="start">Start B.Chat</button></section>', "welcome");
+  }
+
+  function drawAuth(signup) {
+    const title = signup ? "Create account" : "Sign in";
+    const help = live ? "" : '<p class="quiet">Demo accounts stay in this browser. The demo ignores passwords.</p>';
+    setScreen(signup ? "signup" : "signin", toolbar() + heading(title) + '<div class="card"><form data-form="auth">' +
+      (signup ? '<label>Display name<input name="name" required maxlength="60" autocomplete="nickname"></label>' : "") +
+      '<label>Email<input name="email" required type="email" maxlength="254" autocomplete="email"></label>' +
+      (live ? '<label>Password<input name="password" type="password" required ' +
+        (signup ? 'minlength="6" autocomplete="new-password"' : 'autocomplete="current-password"') +
+        '></label>' : '<label>Demo password (optional)<input name="password" type="password" autocomplete="off"></label>') +
+      help + '<button class="primary" type="submit">' + title + '</button></form></div><div class="actions">' +
+      (signup ? '<button data-action="signin">Sign in instead</button>' : '<button data-action="signup">Create account</button>') +
+      "</div>");
+  }
+
+  function demoData() {
+    const saved = localStorage.getItem(demoKey);
+    return saved ? JSON.parse(saved) : {
+      users:[
+        {id:"demo-samira",name:"Samira",email:"samira@example.test"},
+        {id:"demo-jules",name:"Jules",email:"jules@example.test"}
+      ],
+      messages:[]
+    };
+  }
+
+  async function request(path, {method = "GET", body, token, prefer, timeout = 12000} = {}) {
+    const headers = {
+      apikey:config.key,
+      Accept:"application/json"
+    };
+    if (token) headers.Authorization = "Bearer " + token;
+    if (body) headers["Content-Type"] = "application/json";
+    if (prefer) headers.Prefer = prefer;
+    let response;
+    try {
+      response = await fetch(config.base + path, {
+        method, headers, body:body && JSON.stringify(body),
+        signal:AbortSignal.timeout(timeout)
+      });
+    } catch (cause) {
+      const failure = Error("Could not reach Supabase. Check the project URL and network connection.");
+      failure.exactText = String(cause);
+      throw failure;
+    }
+    const raw = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(raw); } catch (_) {}
+    if (!response.ok) {
+      const detail = payload?.message || payload?.msg || payload?.error_descri
