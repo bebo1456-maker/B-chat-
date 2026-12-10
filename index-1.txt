@@ -1,0 +1,1786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111b18">
+<title>B.Chat</title>
+<style>
+:root{color-scheme:dark;--bg:#111b18;--surface:#192823;--raised:#243730;--line:#344a40;--text:#edf5ef;--muted:#b3c7bb;--accent:#b9edac;--accent-ink:#152819;--radius:20px;font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text)}
+body{overflow:hidden}
+#app{height:100dvh;max-width:780px;margin:auto;display:flex;flex-direction:column;position:relative;padding:20px clamp(22px,5vw,44px) 16px;overflow:hidden}
+html.hosted #app{padding-top:max(168px,var(--row-top,168px))}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:8px 15px;font-weight:650;touch-action:manipulation}
+button:hover{background:var(--raised)}
+button.is-down{transform:scale(.97)}
+button:disabled{opacity:.6;cursor:wait}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+button.primary:hover{background:#c9f4bf}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+input{width:100%;min-width:0;min-height:48px;padding:10px 13px;border:1px solid var(--line);border-radius:12px;background:#14221c}
+input::placeholder{color:var(--muted)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(29px,5vw,42px);line-height:1.12;letter-spacing:-.04em;overflow-wrap:anywhere}
+h2{font-size:20px}
+small,.quiet{color:var(--muted)}
+.brand,.toolbar,.row,.actions{display:flex;align-items:center;gap:12px}
+.brand{font-size:24px;font-weight:800;letter-spacing:-.055em}
+.mark{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--accent);color:var(--accent-ink);flex:none}
+.mark svg{width:29px;height:29px}
+.toolbar{flex:0 0 auto;justify-content:space-between;padding-bottom:16px}
+.badge{background:var(--raised);color:var(--accent);border-radius:99px;padding:4px 10px;font-size:14px;white-space:nowrap}
+.screen{min-height:0;flex:1;display:flex;flex-direction:column;gap:16px;overflow:auto;scrollbar-width:thin}
+.welcome{justify-content:center;padding:10px 0}
+.hero,.card{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:clamp(17px,5vw,30px)}
+.hero{background:radial-gradient(ellipse at top right,#355145,transparent 68%),var(--surface);display:grid;gap:21px}
+.hero h1{font-size:clamp(41px,8vw,65px)}
+.hero p{max-width:31ch;color:var(--muted)}
+.hero button{justify-self:start;padding-inline:21px}
+.actions{flex-wrap:wrap}
+.section-head{display:flex;align-items:center;gap:10px}
+.section-head h1{flex:1;min-width:0}
+.card form,.card label{display:grid;gap:9px}
+.card form{gap:15px}
+.card form button{justify-self:start}
+.card p + p{margin-top:6px}
+.profile-title{background:transparent;border:0;border-radius:8px;padding:0;text-align:start;font:inherit;letter-spacing:inherit;line-height:inherit}
+.profile-title:hover{background:transparent}
+.test-results{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}
+.test-results li{padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.test-results strong{color:var(--accent)}
+.test-results samp{display:block;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.directory{display:grid;gap:8px}
+.person{width:100%;min-width:0;text-align:start;border-radius:16px;padding:12px}
+.avatar{width:45px;height:45px;display:grid;place-items:center;background:var(--raised);color:var(--accent);font-size:20px;border-radius:50%;flex:none}
+.person-copy{min-width:0;flex:1}
+.person-copy b,.person-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.demo-label{font-size:12px;color:var(--accent)}
+.chat{overflow:hidden}
+.log{display:flex;flex-direction:column;gap:9px;flex:1;min-height:0;overflow:auto;padding:5px 1px 12px;direction:ltr;scrollbar-width:thin}
+.bubble{align-self:flex-start;max-width:86%;padding:9px 13px;background:var(--raised);border-radius:15px 15px 15px 4px;overflow-wrap:anywhere;white-space:pre-wrap}
+.bubble.mine{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-radius:15px 15px 4px 15px}
+.bubble time{display:block;font-size:12px;opacity:.78;text-align:right}
+.composer{flex:none;display:flex;gap:8px}
+.composer button{flex:none}
+.empty{padding:22px 14px;color:var(--muted);text-align:center;border:1px dashed var(--line);border-radius:16px}
+#banner{overflow-wrap:anywhere;padding:10px 14px;background:var(--raised);border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+#banner[hidden]{display:none}
+@media(max-height:620px){html.hosted #app{padding-top:98px}.welcome{justify-content:safe center}.toolbar{padding-bottom:10px}}
+@media(prefers-reduced-motion:reduce){button.is-down{transform:none}}
+.avatar{overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+button.avatar{padding:0;overflow:hidden;border-radius:50%}
+.avatar.lg{width:64px;height:64px;font-size:26px}
+.avatar.xl{width:96px;height:96px;font-size:38px}
+.handle{color:var(--accent);font-size:13px;font-weight:650}
+.bio{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+.story-row{display:flex;gap:12px;overflow-x:auto;padding:2px 1px 6px;scrollbar-width:none}
+.story-row::-webkit-scrollbar{display:none}
+.story{flex:none;width:74px;display:grid;justify-items:center;gap:6px;border:0;background:transparent;padding:0;min-width:0;min-height:0}
+.story:hover{background:transparent}
+.story .ring{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,var(--accent),#4d7a63)}
+.story.seen .ring{background:var(--line)}
+.story.add .ring{background:var(--raised);border:1px dashed var(--line);color:var(--accent);font-size:26px}
+.story .avatar{width:60px;height:60px;border:3px solid var(--surface);font-size:22px}
+.story small{font-size:11px;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.msg{display:flex;flex-direction:column;gap:3px;max-width:86%;align-items:flex-start}
+.msg.mine{align-self:flex-end;align-items:flex-end}
+.msg .bubble{max-width:100%;cursor:pointer}
+.bubble.media{padding:5px}
+.bubble img{display:block;max-width:100%;max-height:300px;border-radius:11px}
+.bubble audio{display:none}
+.voice{display:flex;align-items:center;gap:10px;padding:1px 2px}
+.voice .play{width:40px;height:40px;min-width:40px;min-height:40px;border-radius:50%;padding:0;display:grid;place-items:center;border:0;background:rgba(0,0,0,.16);color:inherit}
+.bubble.mine .voice .play{background:rgba(21,40,25,.14)}
+.vtime{font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:.02em}
+.bubble .caption{margin-top:6px}
+.reactions{display:flex;gap:4px;flex-wrap:wrap}
+.reaction{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:0 8px;min-width:0;min-height:26px;font-size:12px;line-height:24px}
+.reaction.mine{border-color:var(--accent);color:var(--accent)}
+.react-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--raised);flex:none}
+.react-bar button{min-width:44px;min-height:44px;padding:0 8px;font-size:21px;background:var(--surface)}
+.react-bar button.mine{background:var(--accent);color:var(--accent-ink)}
+.react-bar small{flex:1;min-width:80px}
+.composer[hidden]{display:none}
+.composer .icon{min-width:44px;padding:0 10px;display:grid;place-items:center}
+.recorder{display:flex;align-items:center;gap:10px;flex:none;padding:8px 12px;border:1px solid var(--line);border-radius:14px;background:var(--raised)}
+.recorder .dot{width:11px;height:11px;border-radius:50%;background:#e5534b;animation:pulse 1s infinite;flex:none}
+.recorder time{margin-inline-start:auto;font-variant-numeric:tabular-nums}
+@keyframes pulse{50%{opacity:.25}}
+.story-frame{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.story-track{display:flex;gap:5px;flex:none}
+.story-track i{flex:1;height:3px;border-radius:9px;background:var(--line);overflow:hidden}
+.story-track i b{display:block;height:100%;width:0;background:var(--accent)}
+.story-track i.done b{width:100%}
+.story-track i.current b{width:0}
+.story-head{display:flex;align-items:center;gap:10px;flex:none}
+.story-head .grow{flex:1;min-width:0}
+.story-head b,.story-head small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.story-stage{flex:1;min-height:0;border-radius:16px;background:#000;display:grid;place-items:center;overflow:hidden;position:relative}
+.story-stage img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.story-stage .taps{position:absolute;inset:0;display:flex}
+.story-stage .taps button{flex:1;background:transparent;border:0;border-radius:0;min-width:0}
+.story-stage .taps button:hover{background:transparent}
+.story-caption{flex:none;color:var(--muted);overflow-wrap:anywhere}
+.photo-view{position:fixed;inset:0;background:#000d;display:grid;place-items:center;padding:16px;z-index:20}
+.photo-view[hidden]{display:none}
+.photo-view img{max-width:100%;max-height:calc(100% - 70px);object-fit:contain;border-radius:12px}
+.photo-view button{position:absolute;top:16px;right:16px}
+textarea{width:100%;min-height:86px;padding:10px 13px;border:1px solid var(--line);border-radius:12px;background:#14221c;font:inherit;color:inherit;resize:vertical}
+textarea::placeholder{color:var(--muted)}
+.avatar-pick{display:grid;justify-items:center;gap:8px}
+.count{font-size:12px;color:var(--muted);text-align:right;min-height:16px}
+@media(prefers-reduced-motion:reduce){.recorder .dot{animation:none}}
+</style>
+</head>
+<body>
+<main id="app" data-game-root>
+<p id="banner" role="status" hidden></p>
+<div id="view" class="screen" aria-label="B.Chat"></div>
+<div id="photo" class="photo-view" hidden><button type="button" data-action="close-photo">Close</button><img alt=""></div>
+<input id="pick-photo" type="file" accept="image/*" hidden>
+<input id="pick-story" type="file" accept="image/*" hidden>
+<input id="pick-avatar" type="file" accept="image/*" hidden>
+</main>
+<noscript>B.Chat requires JavaScript.</noscript>
+<script>
+const SUPABASE_URL = "https://gksvikkpendnbqeqazih.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_Rjkw7135pWksPgGKBAEoIA_yUPQygIp";
+
+(function () {
+  "use strict";
+
+  const ar = {
+    demo: "\u0648\u0636\u0639 \u062a\u062c\u0631\u064a\u0628\u064a"
+  };
+  const mark = '<span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><path d="M4 5h15a7 7 0 010 14H12l-7 5v-6a6 6 0 01-3-5V9q0-4 2-4Z"/><path opacity=".54" d="M14 21h6a9 9 0 009-9q3 9-2 12v5l-7-4h-6z"/></svg></span>';
+  const cameraIcon = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>';
+  const micIcon = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.6" width="6" height="11" rx="3"/><path d="M5.2 11.4a6.8 6.8 0 0013.6 0M12 18.2V21.4"/></svg>';
+  const emojiChoices = [
+    "\u2764\ufe0f", "\ud83d\ude02", "\ud83d\ude2e", "\ud83d\ude22", "\ud83d\udd25", "\ud83d\udc4f"
+  ];
+  const demoKey = "bchat.static.demo.v1";
+  const activeDemoKey = "bchat.static.demo.session.v1";
+  const seenKey = "bchat.stories.seen.v1";
+  const app = document.getElementById("app");
+  const view = document.getElementById("view");
+  const banner = document.getElementById("banner");
+  const photoBox = document.getElementById("photo");
+  let config = null;
+  let live = false;
+  let session = null;
+  let me = null;
+  let peer = null;
+  let screen = "title";
+  let poll = null;
+  let generation = 0;
+  let previews = [];
+  let people = [];
+  let stories = [];
+  let storyView = null;
+  let storyTimer = null;
+  let seenStories = new Set();
+  let messageSignature = null;
+  let refreshing = null;
+  let profileTaps = 0;
+  let testRunning = false;
+  let reactTarget = null;
+  let rec = null;
+  let busy = false;
+  let draftAvatar = "";
+  const signed = new Map();
+  const testSteps = [
+    "Sign up test account A",
+    "Sign up test account B",
+    "Sign in as A and send a message",
+    "Read B's conversation and find the message",
+    "Sign in as A again and read the directory"
+  ];
+  const testResults = testSteps.map(() => ({status:"Pending",detail:""}));
+
+  function show(text) {
+    banner.textContent = text || "";
+    banner.hidden = !text;
+  }
+
+  function error(err) {
+    show(err && err.message ? err.message : String(err));
+  }
+
+  function pressed(event) {
+    const button = event.target.closest("button");
+    if (button && !button.disabled) button.classList.add("is-down");
+  }
+
+  function release() {
+    app.querySelectorAll(".is-down").forEach(button => button.classList.remove("is-down"));
+  }
+
+var MABLE_HOST = {
+  canvas: { width: 504, height: 1092 },
+  menuBox: { x: 380, y: 0, width: 124, height: 160 },
+  safeTop: 98,
+  edgeGuard: 22,
+  topBarH: 52,
+  rowGap: 8,
+  // Sound toggle (games with audio): this size, at the bar's left end, centred
+  // on it; the bar's other items start soundGap after it.
+  soundSize: 44,
+  soundGap: 12,
+  // The bar's top may sit this far above the capsule's top, no further.
+  capsuleSlack: 4,
+  // Anything taller is a reserved box, not a capsule (32pt is ~45 px at most).
+  capsuleMaxH: 64,
+};
+
+function hostFinite(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+// A clamped { left, top, right, bottom, width, height } or null.
+function hostRect(left, top, right, bottom) {
+  var W = MABLE_HOST.canvas.width, H = MABLE_HOST.canvas.height;
+  if (![left, top, right, bottom].every(hostFinite)) return null;
+  var clamp = function (v, hi) { return Math.min(hi, Math.max(0, v)); };
+  var l = clamp(left, W), t = clamp(top, H), r = clamp(right, W), b = clamp(bottom, H);
+  if (!(r > l) || !(b > t)) return null;
+  return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+}
+
+// A real capsule: on the right half, near the top, capsule-sized.
+function hostCapsule(rect) {
+  var W = MABLE_HOST.canvas.width, H = MABLE_HOST.canvas.height;
+  if (!rect || rect.height > MABLE_HOST.capsuleMaxH || rect.left + rect.width / 2 < W / 2 || rect.top > H / 4) return null;
+  rect.menu = true;
+  return rect;
+}
+
+// The capsule from the synchronous host API, or null.
+function readMenuButton() {
+  try {
+    var api = window.mable && window.mable.getMenuButtonBoundingClientRect;
+    var rect = typeof api === 'function' ? api.call(window.mable) : null;
+    if (!rect) return null;
+    var right = hostFinite(rect.right) ? rect.right : rect.left + rect.width;
+    var bottom = hostFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+    return hostCapsule(hostRect(rect.left, rect.top, right, bottom));
+  } catch (_error) {
+    return null;
+  }
+}
+
+// The capsule from a mable:host-geometry payload, or null. `menu` is true
+// only for a role "menu" rect (a capsule host).
+function readHostGeometry(payload) {
+  if (!payload || !payload.canvas || !hostFinite(payload.canvas.width) || !hostFinite(payload.canvas.height)) return null;
+  var rects = Array.isArray(payload.occlusionRects) ? payload.occlusionRects : [];
+  var W = MABLE_HOST.canvas.width, H = MABLE_HOST.canvas.height;
+  var capsule = null;
+  for (var i = 0; i < rects.length; i++) {
+    var r = rects[i];
+    if (!r) continue;
+    var role = String(r.role || '');
+    if (role === 'edge-guard' || role.indexOf('browser-') === 0) continue;
+    var box = hostRect(r.x, r.y, r.x + r.width, r.y + r.height);
+    if (role === 'menu') {
+      var menu = hostCapsule(box);
+      if (menu) return menu;
+      continue;
+    }
+    // Position decides, not the role name: a back button on the right is part
+    // of the buttons there, and nothing on the left is.
+    if (!box || box.left + box.width / 2 < W / 2 || box.top > H / 4 || box.width * box.height > W * H * 0.05) continue;
+    capsule = capsule
+      ? hostRect(Math.min(capsule.left, box.left), Math.min(capsule.top, box.top), Math.max(capsule.right, box.right), Math.max(capsule.bottom, box.bottom))
+      : box;
+  }
+  return capsule;
+}
+
+// The top of the visible canvas from a mable:host-geometry payload (0 if none).
+function readVisibleTop(payload) {
+  var v = payload && payload.visibleRect;
+  return v && hostFinite(v.y) ? Math.min(MABLE_HOST.safeTop, Math.max(0, v.y)) : 0;
+}
+
+// Layout numbers for a capsule rect (null: the MENU_BOX fallback).
+function hostLayout(capsule, visibleTop) {
+  var h = MABLE_HOST, m = h.menuBox, W = h.canvas.width;
+  var menuBottom = m.y + m.height;
+  var round = function (v) { return Math.round(v * 10) / 10; };
+  var barH = h.topBarH, top, rowTop;
+  if (capsule && capsule.menu) {
+    // Centre on the capsule; shrink the bar rather than rise above capsule.top - 4.
+    barH = Math.min(h.topBarH, capsule.height + 2 * h.capsuleSlack);
+    top = Math.max(capsule.top + capsule.height / 2 - barH / 2, capsule.top - h.capsuleSlack, hostFinite(visibleTop) ? visibleTop : 0);
+    top = Math.min(top, menuBottom - barH);
+    rowTop = Math.max(capsule.bottom, top + barH) + h.rowGap;
+  } else {
+    // No capsule, or an older host's buttons: stay in y 98..160.
+    var min = h.safeTop + h.topBarH / 2, max = menuBottom - h.topBarH / 2;
+    var centre = capsule ? Math.min(max, Math.max(min, capsule.top + capsule.height / 2)) : min;
+    top = centre - barH / 2;
+    rowTop = menuBottom + h.rowGap;
+  }
+  top = round(top);
+  rowTop = round(rowTop);
+  var beside = rowTop < menuBottom + h.rowGap;
+  return {
+    menuBox: { left: m.x, top: m.y, right: m.x + m.width, bottom: menuBottom },
+    capsule: capsule,
+    rowCenter: round(top + barH / 2),
+    topBar: { left: h.edgeGuard, right: m.x - h.rowGap, top: top, bottom: round(top + barH) },
+    // Where a canvas-drawn sound toggle goes; other bar items from its right + soundGap.
+    // Never above the bar's top (a short capsule makes the bar shorter than 44).
+    soundButton: {
+      left: h.edgeGuard,
+      top: round(Math.max(top, top + barH / 2 - h.soundSize / 2)),
+      right: h.edgeGuard + h.soundSize,
+      bottom: round(Math.max(top, top + barH / 2 - h.soundSize / 2) + h.soundSize),
+    },
+    soundGap: h.soundGap,
+    rowTop: rowTop,
+    // Right edge of the second row: beside the menu box it stops at x 372.
+    rowRight: beside ? m.x - h.rowGap : W - h.edgeGuard,
+    safeTop: h.safeTop,
+    edgeGuard: h.edgeGuard,
+  };
+}
+
+function adoptHostGeometry(onChange) {
+  var root = document.documentElement;
+  var W = MABLE_HOST.canvas.width;
+  var legacy = null, visibleTop = 0;
+  var last = '';
+  function apply() {
+    var layout = hostLayout(readMenuButton() || legacy, visibleTop);
+    var bar = layout.topBar;
+    var key = [bar.top, bar.bottom, layout.rowTop, layout.rowRight].join();
+    if (key === last) return layout;
+    last = key;
+    root.style.setProperty('--top-bar-top', bar.top + 'px');
+    root.style.setProperty('--top-bar-h', Math.round((bar.bottom - bar.top) * 10) / 10 + 'px');
+    root.style.setProperty('--host-row-center', layout.rowCenter + 'px');
+    root.style.setProperty('--row-top', layout.rowTop + 'px');
+    root.style.setProperty('--row-right', W - layout.rowRight + 'px');
+    if (typeof onChange === 'function') onChange(layout);
+    return layout;
+  }
+  function receive(event) {
+    var payload = event && event.data;
+    if (!payload || payload.type !== 'mable:host-geometry' || payload.version !== 1) return;
+    legacy = readHostGeometry(payload);
+    visibleTop = readVisibleTop(payload);
+    apply();
+  }
+  window.addEventListener('message', receive);
+  window.addEventListener('resize', apply);
+  if (window.__mableHostGeometry) receive({ data: window.__mableHostGeometry });
+  try {
+    window.parent.postMessage({ type: 'mable:host-geometry-request', version: 1 }, '*');
+  } catch (_error) {
+    // No parent, or a parent that refuses the message. MENU_BOX stays in force.
+  }
+  apply();
+  return function () {
+    window.removeEventListener('message', receive);
+    window.removeEventListener('resize', apply);
+  };
+}
+  try {
+    document.addEventListener("pointerdown", pressed);
+    document.addEventListener("touchstart", pressed, {passive:true});
+    document.addEventListener("click", onClick);
+    document.addEventListener("submit", onSubmit);
+    for (const event of ["pointerup", "pointercancel", "touchend", "touchcancel"]) {
+      document.addEventListener(event, release);
+    }
+    window.addEventListener("pagehide", () => {
+      stopPolling();
+      stopRecorder(true);
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && screen === "chat" && peer) openChat(peer);
+    });
+    config = readConfig();
+    live = !!config;
+    if (window.parent !== window || window.MableBoot || window.mable) {
+      document.documentElement.classList.add("hosted");
+      adoptHostGeometry();
+    }
+    if (window.Mable && window.Mable.persistence) {
+      window.Mable.persistence.register({resumeKind:"none"});
+    }
+    try {
+      seenStories = new Set(JSON.parse(localStorage.getItem(seenKey) || "[]"));
+    } catch (_) {}
+    drawTitle();
+    if (window.MableBoot && window.MableBoot.ready) window.MableBoot.ready();
+    if (window.mableFirstFrame) window.mableFirstFrame();
+    if (window.mableGameReady) window.mableGameReady();
+  } catch (err) {
+    error(err);
+  }
+
+  function readConfig() {
+    const url = SUPABASE_URL.trim();
+    const key = SUPABASE_ANON_KEY.trim();
+    if (!url && !key) return null;
+    if (!url || !key) throw Error("Set both Supabase settings or clear both to use demo mode.");
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
+        parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw Error("Enter the HTTPS Supabase project URL without a path.");
+    }
+    if (!key.startsWith("sb_publishable_")) {
+      let role;
+      try {
+        const payload = key.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
+        role = JSON.parse(atob(payload)).role;
+      } catch (_) {}
+      if (role !== "anon") throw Error("Use a Supabase publishable key or a legacy anon key.");
+    }
+    return {base:parsed.origin,key,storage:"bchat.static.live:" + parsed.origin};
+  }
+
+  function escape(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+    })[char]);
+  }
+
+  function stopPolling() {
+    clearInterval(poll);
+    poll = null;
+  }
+
+  function setScreen(next, html, classes = "") {
+    stopPolling();
+    stopStoryTimer();
+    stopRecorder(true);
+    generation++;
+    refreshing = null;
+    reactTarget = null;
+    screen = next;
+    view.className = "screen " + classes;
+    view.dataset.screen = next === "title" ? "title" : "gameplay";
+    view.innerHTML = html;
+    view.scrollTop = 0;
+  }
+
+  function modeBadge() {
+    return live ? "" : '<span class="badge" lang="ar" dir="rtl">' + ar.demo + "</span>";
+  }
+
+  function toolbar() {
+    return '<header class="toolbar"><div class="brand">' + mark + " B.Chat</div>" + modeBadge() + "</header>";
+  }
+
+  function heading(text) {
+    return '<div class="section-head"><button type="button" data-action="back">Back</button><h1>' +
+      escape(text) + "</h1></div>";
+  }
+
+  function drawTitle() {
+    me = null;
+    peer = null;
+    setScreen("title", '<section class="hero"><div class="brand">' + mark + " B.Chat " + modeBadge() +
+      '</div><h1>Your space<br>to talk.</h1><p>Share photos, voice notes and stories with the people you actually talk to.</p>' +
+      '<button type="button" class="primary" data-action="start">Start B.Chat</button></section>', "welcome");
+  }
+
+  function drawAuth(signup) {
+    const title = signup ? "Create account" : "Sign in";
+    const help = live ? "" : '<p class="quiet">Demo accounts stay in this browser. The demo ignores passwords.</p>';
+    setScreen(signup ? "signup" : "signin", toolbar() + heading(title) + '<div class="card"><form data-form="auth">' +
+      (signup ? '<label>Display name<input name="name" required maxlength="60" autocomplete="nickname"></label>' +
+        '<label>Handle<input name="handle" required minlength="3" maxlength="20" pattern="[a-z0-9_]{3,20}" ' +
+        'placeholder="lowercase letters, numbers, _" autocomplete="username"></label>' : "") +
+      '<label>Email<input name="email" required type="email" maxlength="254" autocomplete="email"></label>' +
+      (live ? '<label>Password<input name="password" type="password" required ' +
+        (signup ? 'minlength="6" autocomplete="new-password"' : 'autocomplete="current-password"') +
+        '></label>' : '<label>Demo password (optional)<input name="password" type="password" autocomplete="off"></label>') +
+      help + '<button class="primary" type="submit">' + title + '</button></form></div><div class="actions">' +
+      (signup ? '<button data-action="signin">Sign in instead</button>' : '<button data-action="signup">Create account</button>') +
+      "</div>");
+  }
+
+  function demoData() {
+    const saved = localStorage.getItem(demoKey);
+    return saved ? JSON.parse(saved) : {
+      users:[
+        {id:"demo-samira",name:"Samira",handle:"samira",bio:"",avatar_url:"",email:"samira@example.test"},
+        {id:"demo-jules",name:"Jules",handle:"jules",bio:"",avatar_url:"",email:"jules@example.test"}
+      ],
+      messages:[]
+    };
+  }
+
+  async function request(path, {method = "GET", body, token, prefer, timeout = 12000} = {}) {
+    const headers = {
+      apikey:config.key,
+      Accept:"application/json"
+    };
+    if (token) headers.Authorization = "Bearer " + token;
+    if (body) headers["Content-Type"] = "application/json";
+    if (prefer) headers.Prefer = prefer;
+    let response;
+    try {
+      response = await fetch(config.base + path, {
+        method, headers, body:body && JSON.stringify(body),
+        signal:AbortSignal.timeout(timeout)
+      });
+    } catch (cause) {
+      const failure = Error("Could not reach Supabase. Check the project URL and network connection.");
+      failure.exactText = String(cause);
+      throw failure;
+    }
+    const raw = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(raw); } catch (_) {}
+    if (!response.ok) {
+      const detail = payload?.message || payload?.msg || payload?.error_description || payload?.error || raw || response.statusText;
+      const failure = Error(detail || "Supabase request failed.");
+      failure.status = response.status;
+      failure.code = payload?.code;
+      throw failure;
+    }
+    return payload;
+  }
+
+  function saveSession(value) {
+    if (!value?.access_token || !value?.user?.id) throw Error("Supabase did not return a complete session.");
+    session = value;
+    sessionStorage.setItem(config.storage, JSON.stringify(value));
+  }
+
+  let renewal = null;
+  async function liveRequest(path, options = {}) {
+    const current = session;
+    if (!current) throw Error("Sign in to continue.");
+    try {
+      return await request(path, {...options,token:current.access_token});
+    } catch (err) {
+      if (err.status !== 401 || !current.refresh_token) throw err;
+      if (session === current && !renewal) {
+        renewal = request("/auth/v1/token?grant_type=refresh_token", {
+          method:"POST",body:{refresh_token:current.refresh_token}
+        }).then(next => {
+          if (session === current) saveSession(next);
+        }).catch(failure => {
+          if ((failure.status === 400 || failure.status === 401) && session === current) {
+            session = null;
+            sessionStorage.removeItem(config.storage);
+            drawAuth(false);
+          }
+          throw failure;
+        }).finally(() => { renewal = null; });
+      }
+      if (renewal) await renewal;
+      if (!session || session.user.id !== current.user.id) throw Error("Sign in to continue.");
+      return request(path,{...options,token:session.access_token});
+    }
+  }
+
+  async function upload(bucket, path, blob) {
+    const type = (String(blob.type || "").split(";")[0].trim()) || "application/octet-stream";
+    let attempt = 0;
+    for (;;) {
+      attempt++;
+      const current = session;
+      if (!current) throw Error("Sign in to continue.");
+      let response;
+      try {
+        response = await fetch(config.base + "/storage/v1/object/" + bucket + "/" + path, {
+          method:"POST",
+          headers:{
+            apikey:config.key,
+            Authorization:"Bearer " + current.access_token,
+            "Content-Type":type,
+            "cache-control":"3600",
+            "x-upsert":"false"
+          },
+          body:blob,
+          signal:AbortSignal.timeout(90000)
+        });
+      } catch (cause) {
+        throw Error("The upload did not go through. Check your connection and try again.");
+      }
+      if (response.ok) return path;
+      if (response.status === 401 && attempt === 1) {
+        await liveRequest("/rest/v1/profiles?select=id&limit=1");
+        continue;
+      }
+      const raw = await response.text();
+      let detail = raw;
+      try {
+        const payload = JSON.parse(raw);
+        detail = payload.message || payload.error || raw;
+      } catch (_) {}
+      throw Error(detail || "Upload failed (" + response.status + ").");
+    }
+  }
+
+  async function signPaths(bucket, paths) {
+    const wanted = [];
+    for (const path of paths) {
+      if (!path) continue;
+      const hit = signed.get(bucket + "/" + path);
+      if (!hit || hit.until <= Date.now()) wanted.push(path);
+    }
+    if (!wanted.length) return;
+    const rows = await liveRequest("/storage/v1/object/sign/" + bucket, {
+      method:"POST", body:{expiresIn:3600, paths:wanted}
+    });
+    const list = Array.isArray(rows) ? rows : [rows];
+    list.forEach((row, index) => {
+      const path = (row && (row.path || row.name)) || wanted[index];
+      const rel = row && (row.signedURL || row.signedUrl);
+      if (!path || !rel) return;
+      signed.set(bucket + "/" + path, {
+        url: config.base + "/storage/v1" + (rel.charAt(0) === "/" ? rel : "/" + rel),
+        until: Date.now() + 3300000
+      });
+    });
+  }
+
+  function signedFor(bucket, path) {
+    const hit = path ? signed.get(bucket + "/" + path) : null;
+    return hit && hit.until > Date.now() ? hit.url : "";
+  }
+
+  async function shrinkImage(file, max, quality) {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) return file;
+      context.drawImage(bitmap, 0, 0, width, height);
+      if (bitmap.close) bitmap.close();
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      return blob && blob.size ? blob : file;
+    } catch (_) {
+      return file;
+    }
+  }
+
+  function extensionFor(mime, fallback) {
+    const clean = String(mime || "").split(";")[0].trim().toLowerCase();
+    const known = {
+      "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif",
+      "image/heic":"heic", "image/heif":"heif",
+      "audio/webm":"webm", "audio/mp4":"m4a", "audio/mpeg":"mp3", "audio/ogg":"ogg",
+      "audio/aac":"aac", "audio/x-m4a":"m4a"
+    };
+    return known[clean] || fallback;
+  }
+
+  async function authenticate(fields, signup) {
+    const email = String(fields.get("email")).trim().toLowerCase();
+    const name = String(fields.get("name") || "").trim();
+    const handle = String(fields.get("handle") || "").trim().toLowerCase();
+    if (signup && !name) throw Error("Enter a display name.");
+    if (signup && !/^[a-z0-9_]{3,20}$/.test(handle)) {
+      throw Error("Pick a handle with 3 to 20 lowercase letters, numbers or underscores.");
+    }
+    if (!live) {
+      const data = demoData();
+      let profile = data.users.find(user => user.email === email);
+      if (signup) {
+        if (profile) throw Error("That demo account already exists. Sign in instead.");
+        if (data.users.some(user => user.handle === handle)) throw Error("That handle is taken.");
+        profile = {id:crypto.randomUUID(),name,email,handle,bio:"",avatar_url:""};
+        data.users.push(profile);
+        localStorage.setItem(demoKey,JSON.stringify(data));
+      }
+      if (!profile) throw Error("Demo account not found. Create one first.");
+      localStorage.setItem(activeDemoKey,profile.id);
+      me = profile;
+      return directory();
+    }
+    const password = String(fields.get("password"));
+    const body = signup ? {email,password,data:{name,handle}} : {email,password};
+    const path = signup ? "/auth/v1/signup" : "/auth/v1/token?grant_type=password";
+    const result = await request(path,{method:"POST",body});
+    if (signup && !result?.access_token) {
+      drawAuth(false);
+      show("Check your email to confirm the account, then sign in.");
+      return;
+    }
+    saveSession(result);
+    signed.clear();
+    await loadMe();
+    if (signup && me.handle !== handle) {
+      show("Somebody just took @" + handle + ", so you are @" + me.handle +
+        ". Pick another handle here and save.");
+      return editProfile();
+    }
+    await directory();
+  }
+
+  async function loadMe() {
+    if (!live) return;
+    const user = session.user;
+    const rows = await liveRequest("/rest/v1/profiles?id=eq." + encodeURIComponent(user.id) +
+      "&select=id,name,handle,bio,avatar_url");
+    const row = Array.isArray(rows) ? rows[0] : null;
+    me = {
+      id:user.id,
+      email:user.email || "",
+      name:(row && row.name) || user.user_metadata?.name || "B.Chat member",
+      handle:(row && row.handle) || "",
+      bio:(row && row.bio) || "",
+      avatar_url:(row && row.avatar_url) || ""
+    };
+  }
+
+  function begin() {
+    if (live) {
+      const saved = sessionStorage.getItem(config.storage);
+      if (saved) {
+        try { session = JSON.parse(saved); } catch (_) { session = null; }
+      }
+      if (session) {
+        return loadMe().then(directory).catch(err => {
+          session = null;
+          sessionStorage.removeItem(config.storage);
+          drawAuth(false);
+          throw err;
+        });
+      }
+    } else {
+      const id = localStorage.getItem(activeDemoKey);
+      if (id) me = demoData().users.find(user => user.id === id) || null;
+      if (me) return directory();
+    }
+    drawAuth(false);
+    return null;
+  }
+
+  async function signOut() {
+    const closing = session;
+    stopRecorder(true);
+    signed.clear();
+    if (live) {
+      sessionStorage.removeItem(config.storage);
+      session = null;
+    } else {
+      localStorage.removeItem(activeDemoKey);
+    }
+    drawAuth(false);
+    me = null;
+    peer = null;
+    if (closing) {
+      await request("/auth/v1/logout?scope=local",{method:"POST",token:closing.access_token});
+    }
+  }
+
+  function avatarHtml(profile, extra = "") {
+    const name = (profile && profile.name) || "";
+    const initial = escape((Array.from(name)[0] || "?").toUpperCase());
+    const url = (profile && profile.avatar_url) || "";
+    return '<span class="avatar ' + extra + '" aria-hidden="true">' +
+      (url ? '<img src="' + escape(url) + '" alt="">' : initial) + "</span>";
+  }
+
+  function userLabel(profile) {
+    return escape(profile.name) + (live ? "" : ' <span class="demo-label">Demo</span>');
+  }
+
+  let foundPerson = null;
+
+  async function directory() {
+    peer = null;
+    reactTarget = null;
+    foundPerson = null;
+    setScreen("users", toolbar() + heading("People") +
+      '<div class="actions"><button data-action="profile">My profile</button>' +
+      '<button data-action="new-chat">New chat</button></div>' +
+      '<div id="stories" class="story-row" aria-label="Stories"></div>' +
+      '<label for="search">Your conversations</label>' +
+      '<input id="search" type="search" placeholder="Search your conversations">' +
+      '<div id="people" class="directory"><p class="empty">Loading...</p></div>');
+    const version = generation;
+    const id = encodeURIComponent(me.id);
+    try {
+      const [profiles, messages, storyRows] = live ? await Promise.all([
+        liveRequest("/rest/v1/profiles?select=id,name,handle,bio,avatar_url&order=name.asc"),
+        liveRequest("/rest/v1/messages?select=id,sender_id,receiver_id,body,kind,created_at&or=(sender_id.eq." +
+          id + ",receiver_id.eq." + id + ")&order=created_at.desc,id.desc&limit=250"),
+        liveRequest("/rest/v1/stories?select=id,user_id,media_path,caption,created_at&expires_at=gt." +
+          encodeURIComponent(new Date().toISOString()) + "&order=created_at.desc&limit=60")
+      ]) : [demoData().users, demoData().messages, []];
+      if (generation !== version) return;
+      people = profiles.filter(profile => profile.id !== me.id);
+      previews = messages.slice().sort(compareMessages);
+      stories = storyRows || [];
+      if (live && stories.length) {
+        await signPaths("stories", stories.map(story => story.media_path));
+      }
+      if (generation !== version) return;
+      drawStories();
+      drawPeople();
+    } catch (err) {
+      if (generation !== version) return;
+      const slot = view.querySelector("#people");
+      if (slot) slot.innerHTML = '<button data-action="retry">Retry loading people</button>';
+      throw err;
+    }
+  }
+
+  function drawPeople() {
+    const box = view.querySelector("#people");
+    if (!box) return;
+    const field = view.querySelector("#search");
+    const filter = (field ? field.value : "").trim().toLocaleLowerCase();
+    const matches = people.filter(person =>
+      (person.name || "").toLocaleLowerCase().includes(filter) ||
+      (person.handle || "").toLocaleLowerCase().includes(filter));
+    box.innerHTML = matches.map(person => {
+      let recent = null;
+      for (let i = previews.length - 1; i >= 0; i--) {
+        if (between(previews[i],me.id,person.id)) { recent = previews[i]; break; }
+      }
+      let preview = "Start a conversation";
+      if (recent) {
+        preview = recent.kind === "image" ? "Photo"
+          : recent.kind === "voice" ? "Voice message"
+          : recent.body;
+      }
+      return '<button class="row person" data-action="open-chat" data-person="' + escape(person.id) +
+        '">' + avatarHtml(person) + '<span class="person-copy"><b>' + userLabel(person) + "</b><small>" +
+        escape(preview) + "</small></span></button>";
+    }).join("") || '<p class="empty">' + (filter ? "No matching conversations." :
+      "No conversations yet. Tap New chat and find someone by their handle.") + "</p>";
+  }
+
+  function storyGroups() {
+    const byUser = new Map();
+    for (const story of stories) {
+      if (!byUser.has(story.user_id)) byUser.set(story.user_id, []);
+      byUser.get(story.user_id).push(story);
+    }
+    const groups = [];
+    byUser.forEach((items, userId) => {
+      const person = userId === me.id ? me : people.find(row => row.id === userId);
+      if (!person) return;
+      items.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+      groups.push({person, items, latest:items[items.length - 1].created_at});
+    });
+    groups.sort((a, b) => Date.parse(b.latest) - Date.parse(a.latest));
+    return groups;
+  }
+
+  function drawStories() {
+    const slot = view.querySelector("#stories");
+    if (!slot) return;
+    const groups = storyGroups();
+    const mine = groups.find(group => group.person.id === me.id);
+    const others = groups.filter(group => group.person.id !== me.id);
+    const cells = [];
+    if (mine) {
+      cells.push('<button class="story" type="button" data-action="open-story" data-story="' +
+        escape(me.id) + '"><span class="ring">' + avatarHtml(me) + '</span><small>Your story</small></button>');
+    } else if (live) {
+      cells.push('<button class="story add" type="button" data-action="add-story">' +
+        '<span class="ring"><span class="avatar" aria-hidden="true">+</span></span><small>Add story</small></button>');
+    }
+    for (const group of others) {
+      const seen = group.items.every(item => seenStories.has(item.id));
+      cells.push('<button class="story' + (seen ? " seen" : "") + '" type="button" data-action="open-story" data-story="' +
+        escape(group.person.id) + '"><span class="ring">' + avatarHtml(group.person) + '</span><small>' +
+        escape(group.person.name) + "</small></button>");
+    }
+    slot.innerHTML = cells.join("");
+  }
+
+  function stopStoryTimer() {
+    if (storyTimer) clearTimeout(storyTimer);
+    storyTimer = null;
+  }
+
+  function rememberSeen(id) {
+    if (!id) return;
+    seenStories.add(id);
+    try {
+      localStorage.setItem(seenKey, JSON.stringify(Array.from(seenStories).slice(-400)));
+    } catch (_) {}
+  }
+
+  async function openStory(userId) {
+    const groups = storyGroups().filter(group => group.items.length);
+    const index = groups.findIndex(group => group.person.id === userId);
+    if (index < 0) return;
+    storyView = {groups, gi:index, si:0};
+    await signPaths("stories", groups.flatMap(group => group.items.map(item => item.media_path)));
+    drawStory();
+  }
+
+  function drawStory() {
+    if (!storyView) return;
+    const group = storyView.groups[storyView.gi];
+    const item = group && group.items[storyView.si];
+    if (!item) return closeStory();
+    rememberSeen(item.id);
+    const url = signedFor("stories", item.media_path);
+    const bars = group.items.map((row, index) =>
+      '<i class="' + (index < storyView.si ? "done" : index === storyView.si ? "current" : "") +
+      '"><b></b></i>').join("");
+    const when = new Date(item.created_at);
+    const html = toolbar() + '<div class="story-frame"><div class="story-track">' + bars + "</div>" +
+      '<div class="story-head">' + avatarHtml(group.person) +
+      '<div class="grow"><b>' + userLabel(group.person) + "</b><small>" +
+      escape(when.toLocaleString([], {hour:"numeric",minute:"2-digit"})) + "</small></div>" +
+      '<button type="button" data-action="close-story">Close</button></div>' +
+      '<div class="story-stage">' +
+      (url ? '<img src="' + escape(url) + '" alt="">' : '<p class="quiet">Loading...</p>') +
+      '<div class="taps"><button type="button" data-action="story-prev" aria-label="Previous story"></button>' +
+      '<button type="button" data-action="story-next" aria-label="Next story"></button></div></div>' +
+      (item.caption ? '<p class="story-caption">' + escape(item.caption) + "</p>" : "") +
+      (group.person.id === me.id ? '<div class="actions"><button type="button" data-action="delete-story" data-story-id="' +
+        escape(item.id) + '">Delete this story</button></div>' : "") + "</div>";
+    setScreen("story", html, "story-screen");
+    const bar = view.querySelector(".story-track i.current b");
+    if (bar) {
+      bar.style.transition = "width 6s linear";
+      requestAnimationFrame(() => { bar.style.width = "100%"; });
+    }
+    startStoryTimer(6000);
+  }
+
+  function startStoryTimer(ms) {
+    stopStoryTimer();
+    storyTimer = setTimeout(storyNext, ms);
+  }
+
+  function storyNext() {
+    if (!storyView) return;
+    const group = storyView.groups[storyView.gi];
+    if (group && storyView.si + 1 < group.items.length) {
+      storyView.si++;
+      return drawStory();
+    }
+    if (storyView.gi + 1 < storyView.groups.length) {
+      storyView.gi++;
+      storyView.si = 0;
+      return drawStory();
+    }
+    closeStory();
+  }
+
+  function storyPrev() {
+    if (!storyView) return;
+    if (storyView.si > 0) {
+      storyView.si--;
+      return drawStory();
+    }
+    if (storyView.gi > 0) {
+      storyView.gi--;
+      const group = storyView.groups[storyView.gi];
+      storyView.si = group ? Math.max(0, group.items.length - 1) : 0;
+      return drawStory();
+    }
+    startStoryTimer(6000);
+  }
+
+  function closeStory() {
+    storyView = null;
+    stopStoryTimer();
+    directory().catch(error);
+  }
+
+  async function addStory() {
+    if (!live) throw Error("Stories need the live app.");
+    document.getElementById("pick-story").click();
+  }
+
+  async function onPickStory(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    if (busy) return;
+    busy = true;
+    show("Uploading your story...");
+    try {
+      const blob = await shrinkImage(file, 1080, 0.82);
+      const path = me.id + "/" + crypto.randomUUID() + "." + extensionFor(blob.type, "jpg");
+      await upload("stories", path, blob);
+      await liveRequest("/rest/v1/stories", {
+        method:"POST",
+        body:{user_id:me.id, media_path:path, caption:""},
+        prefer:"return=minimal"
+      });
+      show("");
+      await directory();
+    } catch (err) {
+      error(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function deleteStory(id) {
+    if (!id) return;
+    await liveRequest("/rest/v1/stories?id=eq." + encodeURIComponent(id), {method:"DELETE"});
+    const row = stories.find(story => story.id === id);
+    stories = stories.filter(story => story.id !== id);
+    if (row) {
+      signed.delete("stories/" + row.media_path);
+      await liveRequest("/storage/v1/object/stories/" + row.media_path, {method:"DELETE"}).catch(() => {});
+    }
+    closeStory();
+  }
+
+  function newChat() {
+    setScreen("newchat", toolbar() + heading("New chat") +
+      '<div class="card"><form data-form="find"><label>Their handle' +
+      '<input name="handle" required minlength="3" maxlength="20" placeholder="for example samira" ' +
+      'autocapitalize="none" autocorrect="off" autocomplete="off"></label>' +
+      '<button class="primary" type="submit">Find</button></form>' +
+      '<p class="quiet">Ask them for their exact handle. People are not listed anywhere, so nobody can browse you.</p></div>' +
+      '<div id="found"></div>');
+  }
+
+  async function findHandle(handle) {
+    const rows = await liveRequest("/rest/v1/rpc/bchat_find_handle", {
+      method:"POST", body:{wanted:String(handle || "").trim().toLowerCase()}
+    });
+    if (Array.isArray(rows)) return rows[0] || null;
+    return rows && rows.id ? rows : null;
+  }
+
+  async function findPerson(form) {
+    const wanted = String(form.elements.handle.value || "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(wanted)) {
+      throw Error("Handles are 3 to 20 lowercase letters, numbers or underscores.");
+    }
+    const slot = view.querySelector("#found");
+    slot.innerHTML = '<p class="empty">Looking...</p>';
+    const found = await findHandle(wanted);
+    if (!found) {
+      foundPerson = null;
+      slot.innerHTML = '<p class="empty">Nobody has @' + escape(wanted) + ". Check the spelling with them.</p>";
+      return;
+    }
+    if (found.id === me.id) {
+      foundPerson = null;
+      slot.innerHTML = '<p class="empty">That is your own handle.</p>';
+      return;
+    }
+    foundPerson = {id:found.id, name:found.name, handle:found.handle, bio:found.bio || "", avatar_url:""};
+    slot.innerHTML = '<section class="card"><div class="row">' + avatarHtml(foundPerson) +
+      '<div class="person-copy"><b>' + escape(foundPerson.name) + "</b><small>" +
+      '<span class="handle">@' + escape(foundPerson.handle) + "</span></small></div></div>" +
+      (foundPerson.bio ? '<p class="bio">' + escape(foundPerson.bio) + "</p>" : "") +
+      '<div class="actions"><button class="primary" data-action="start-chat">Start chat</button></div></section>';
+  }
+
+  let currentReactions = [];
+  const playIcon = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
+  const pauseIcon = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="7" y="5" width="4" height="14" rx="1.2"/><rect x="13" y="5" width="4" height="14" rx="1.2"/></svg>';
+
+  function formatSeconds(value) {
+    const total = Math.max(0, Math.round(Number(value) || 0));
+    return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+  }
+
+  function openPhoto(src) {
+    if (!src) return;
+    photoBox.querySelector("img").src = src;
+    photoBox.hidden = false;
+  }
+
+  function closePhoto() {
+    photoBox.hidden = true;
+    photoBox.querySelector("img").removeAttribute("src");
+  }
+
+  function openChat(person) {
+    if (!person || !person.id) throw Error("Pick someone to talk to first.");
+    peer = person;
+    reactTarget = null;
+    currentReactions = [];
+    const sub = (person.handle ? '<span class="handle">@' + escape(person.handle) + "</span>" : "") +
+      (!live ? ' <span class="demo-label">Demo conversation</span>' : "");
+    setScreen("chat", toolbar() +
+      '<div class="section-head"><button type="button" data-action="back">Back</button>' +
+      avatarHtml(person) + '<div class="person-copy"><b>' + escape(person.name) + "</b><small>" + sub +
+      "</small></div></div>" +
+      '<div id="log" class="log" role="log" aria-label="Messages"><p class="empty">Loading messages...</p></div>' +
+      '<div id="recslot"></div><div id="reactbar"></div>' +
+      '<form class="composer" data-form="message">' +
+      '<button type="button" class="icon" data-action="pick-photo" aria-label="Send a photo">' + cameraIcon + "</button>" +
+      '<input name="message" aria-label="Message" placeholder="Write a message" maxlength="2000">' +
+      '<button type="button" class="icon" data-action="record" aria-label="Record a voice note">' + micIcon + "</button>" +
+      '<button type="submit" class="primary">Send</button></form>', "chat");
+    messageSignature = null;
+    poll = setInterval(() => refreshChat().catch(error), 2000);
+    return refreshChat();
+  }
+
+  function refreshChat() {
+    if (refreshing || screen !== "chat") return refreshing || Promise.resolve();
+    const version = generation;
+    const self = me.id;
+    const other = peer.id;
+    const task = (async () => {
+      try {
+        let messages;
+        let rows = [];
+        if (live) {
+          const pair = await Promise.all([directedMessages(self,other),directedMessages(other,self)]);
+          messages = pair[0].concat(pair[1]);
+          const ids = messages.map(message => message.id).filter(Boolean);
+          if (ids.length) {
+            rows = await liveRequest("/rest/v1/message_reactions?select=message_id,user_id,emoji&message_id=in.(" +
+              ids.map(encodeURIComponent).join(",") + ")") || [];
+          }
+        } else {
+          messages = demoData().messages.filter(message => between(message,self,other));
+        }
+        if (generation !== version) return;
+        messages.sort(compareMessages);
+        if (live) {
+          const media = messages.filter(message => message.media_path).map(message => message.media_path);
+          if (media.length) await signPaths("chat-media", media);
+          if (generation !== version) return;
+        }
+        const media = messages.map(message => signedFor("chat-media", message.media_path) || "").join("|");
+        const signature = JSON.stringify(messages) + "|" + JSON.stringify(rows) + "|" + media;
+        if (signature === messageSignature) return;
+        const log = view.querySelector("#log");
+        if (!log) return;
+        const scrollDown = messageSignature === null || log.scrollHeight - log.scrollTop - log.clientHeight < 64;
+        messageSignature = signature;
+        currentReactions = rows;
+        log.innerHTML = messages.map(message => bubbleHtml(message, self, rows)).join("") ||
+          '<p class="empty">No messages yet. Say hello.</p>';
+        if (reactTarget) drawReactBar();
+        const pin = () => { log.scrollTop = log.scrollHeight; };
+        log.querySelectorAll("img").forEach(image => {
+          if (image.complete) return;
+          image.addEventListener("load", () => {
+            requestAnimationFrame(() => {
+              if (log.scrollHeight - log.scrollTop - log.clientHeight < 320) pin();
+            });
+          }, {once:true});
+        });
+        if (scrollDown) pin();
+      } catch (err) {
+        if (generation === version) throw err;
+      }
+    })();
+    refreshing = task.finally(() => {
+      if (generation === version) refreshing = null;
+    });
+    return refreshing;
+  }
+
+  function reactionCounts(messageId, rows) {
+    const tally = new Map();
+    let mine = "";
+    for (const row of rows) {
+      if (row.message_id !== messageId) continue;
+      if (row.user_id === me.id) mine = row.emoji;
+      tally.set(row.emoji, (tally.get(row.emoji) || 0) + 1);
+    }
+    if (!tally.size) return "";
+    const out = [];
+    tally.forEach((count, emoji) => {
+      out.push('<span class="reaction' + (emoji === mine ? " mine" : "") + '">' + escape(emoji) +
+        (count > 1 ? " " + count : "") + "</span>");
+    });
+    return out.join("");
+  }
+
+  function bubbleHtml(message, self, rows) {
+    const mine = message.sender_id === self;
+    const time = new Date(message.created_at);
+    let content;
+    if (message.kind === "image" && message.media_path) {
+      const url = signedFor("chat-media", message.media_path);
+      content = url
+        ? '<img src="' + escape(url) + '" alt="Photo" data-action="open-photo" data-src="' + escape(url) + '">'
+        : '<span class="quiet">Opening photo...</span>';
+    } else if (message.kind === "voice" && message.media_path) {
+      const url = signedFor("chat-media", message.media_path);
+      content = url
+        ? '<span class="voice"><button type="button" class="play" data-action="play-voice" aria-label="Play voice message">' +
+          playIcon + '</button><span class="vtime">' + formatSeconds(message.media_duration) + '</span>' +
+          '<audio preload="none" src="' + escape(url) + '" hidden></audio></span>'
+        : '<span class="quiet">Voice message</span>';
+    } else {
+      content = '<span dir="auto">' + escape(message.body) + "</span>";
+    }
+    const counts = reactionCounts(message.id, rows);
+    return '<div class="msg' + (mine ? " mine" : "") + '"><div class="bubble' + (mine ? " mine" : "") +
+      (message.kind && message.kind !== "text" ? " media" : "") + '" data-action="react" data-message="' +
+      escape(message.id) + '">' + content + '<time datetime="' + escape(message.created_at) + '">' +
+      escape(time.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})) + "</time></div>" +
+      (counts ? '<div class="reactions">' + counts + "</div>" : "") + "</div>";
+  }
+
+  function playVoice(button) {
+    const audio = button.parentElement && button.parentElement.querySelector("audio");
+    if (!audio) return;
+    if (audio.paused) {
+      audio.play().catch(error);
+      button.innerHTML = pauseIcon;
+      button.setAttribute("aria-label", "Pause voice message");
+      audio.addEventListener("ended", () => {
+        button.innerHTML = playIcon;
+        button.setAttribute("aria-label", "Play voice message");
+      }, {once:true});
+    } else {
+      audio.pause();
+      button.innerHTML = playIcon;
+      button.setAttribute("aria-label", "Play voice message");
+    }
+  }
+
+  function drawReactBar() {
+    const slot = view.querySelector("#reactbar");
+    if (!slot) return;
+    if (!reactTarget) {
+      slot.innerHTML = "";
+      return;
+    }
+    const mine = currentReactions.find(row => row.message_id === reactTarget && row.user_id === me.id);
+    slot.innerHTML = '<div class="react-bar">' + emojiChoices.map(emoji =>
+      '<button type="button" data-action="reaction" data-emoji="' + escape(emoji) + '"' +
+      (mine && mine.emoji === emoji ? ' class="mine"' : "") + ">" + escape(emoji) + "</button>").join("") +
+      (mine ? '<button type="button" data-action="clear-reaction">Remove</button>' : "") +
+      '<small class="quiet">Tap a message to react</small></div>';
+  }
+
+  function toggleReact(messageId) {
+    reactTarget = messageId === reactTarget ? null : messageId;
+    drawReactBar();
+  }
+
+  async function setReaction(emoji) {
+    if (!live) throw Error("Reactions need the live app.");
+    const messageId = reactTarget;
+    if (!messageId || !emoji) return;
+    const mine = currentReactions.find(row => row.message_id === messageId && row.user_id === me.id);
+    if (mine && mine.emoji === emoji) return clearReaction();
+    await liveRequest("/rest/v1/message_reactions", {
+      method:"POST",
+      body:{message_id:messageId, user_id:me.id, emoji},
+      prefer:"resolution=merge-duplicates,return=minimal"
+    });
+    reactTarget = null;
+    messageSignature = null;
+    await refreshChat();
+  }
+
+  async function clearReaction() {
+    const messageId = reactTarget;
+    if (!messageId) return;
+    await liveRequest("/rest/v1/message_reactions?message_id=eq." + encodeURIComponent(messageId) +
+      "&user_id=eq." + encodeURIComponent(me.id), {method:"DELETE"});
+    reactTarget = null;
+    messageSignature = null;
+    await refreshChat();
+  }
+
+  async function send(form) {
+    const input = form.elements.message;
+    const body = input.value.trim();
+    if (!body) return;
+    const version = generation;
+    const message = {sender_id:me.id,receiver_id:peer.id,body,kind:"text"};
+    if (live) {
+      await liveRequest("/rest/v1/messages",{method:"POST",body:message,prefer:"return=minimal"});
+    } else {
+      const data = demoData();
+      data.messages.push({...message,id:crypto.randomUUID(),created_at:new Date().toISOString()});
+      localStorage.setItem(demoKey,JSON.stringify(data));
+    }
+    if (generation !== version) return;
+    if (input.value.trim() === body) input.value = "";
+    messageSignature = null;
+    await refreshChat();
+    const log = view.querySelector("#log");
+    if (generation === version && log) log.scrollTop = log.scrollHeight;
+  }
+
+  async function sendMedia(kind, blob, extra) {
+    const version = generation;
+    const mime = (String(blob.type || "").split(";")[0].trim()) ||
+      (kind === "image" ? "image/jpeg" : "audio/webm");
+    const path = me.id + "/" + crypto.randomUUID() + "." +
+      extensionFor(mime, kind === "image" ? "jpg" : "webm");
+    await upload("chat-media", path, blob);
+    await liveRequest("/rest/v1/messages", {
+      method:"POST",
+      prefer:"return=minimal",
+      body:{
+        sender_id:me.id,
+        receiver_id:peer.id,
+        body:kind === "image" ? "Photo" : "Voice message",
+        kind,
+        media_path:path,
+        media_mime:mime,
+        media_duration:kind === "voice" ? Math.max(1, Math.round((extra && extra.seconds) || 1)) : null
+      }
+    });
+    if (generation !== version) return;
+    messageSignature = null;
+    await refreshChat();
+    const log = view.querySelector("#log");
+    if (generation === version && log) log.scrollTop = log.scrollHeight;
+  }
+
+  async function onPickPhoto(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file || !peer || busy) return;
+    busy = true;
+    show("Sending your photo...");
+    try {
+      const blob = await shrinkImage(file, 1280, 0.82);
+      await sendMedia("image", blob);
+      show("");
+    } catch (err) {
+      error(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function paintRecorder() {
+    const slot = view.querySelector("#recslot");
+    if (!slot) return;
+    const composer = view.querySelector(".composer");
+    if (!rec) {
+      slot.innerHTML = "";
+      if (composer) composer.hidden = false;
+      return;
+    }
+    if (composer) composer.hidden = true;
+    const seconds = Math.floor((Date.now() - rec.startedAt) / 1000);
+    slot.innerHTML = '<div class="recorder"><span class="dot"></span><b>Recording</b><time>' +
+      formatSeconds(seconds) + '</time><button type="button" class="primary" data-action="stop-record">Send</button>' +
+      '<button type="button" data-action="cancel-record">Cancel</button></div>';
+  }
+
+  async function toggleRecording() {
+    if (rec) return stopRecording(false);
+    if (!live) throw Error("Voice notes need the live app.");
+    if (!peer) throw Error("Open a conversation first.");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      throw Error("This browser cannot record audio.");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const types = ["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"];
+    let mime = "";
+    for (const type of types) {
+      if (MediaRecorder.isTypeSupported(type)) { mime = type; break; }
+    }
+    const recorder = mime ? new MediaRecorder(stream,{mimeType:mime}) : new MediaRecorder(stream);
+    const sessionRec = {recorder, stream, chunks:[], startedAt:Date.now(), cancelled:false, timer:null};
+    rec = sessionRec;
+    recorder.addEventListener("dataavailable", event => {
+      if (event.data && event.data.size) sessionRec.chunks.push(event.data);
+    });
+    recorder.addEventListener("stop", () => finishRecording(sessionRec));
+    recorder.start();
+    sessionRec.timer = setInterval(paintRecorder, 1000);
+    paintRecorder();
+  }
+
+  function stopRecording(cancelled) {
+    const sessionRec = rec;
+    if (!sessionRec) return;
+    sessionRec.cancelled = !!cancelled;
+    if (sessionRec.timer) clearInterval(sessionRec.timer);
+    if (cancelled) {
+      rec = null;
+      try { sessionRec.recorder.stop(); } catch (_) {}
+      if (sessionRec.stream) sessionRec.stream.getTracks().forEach(track => track.stop());
+      paintRecorder();
+      return;
+    }
+    try { sessionRec.recorder.stop(); } catch (_) {}
+    if (sessionRec.stream) sessionRec.stream.getTracks().forEach(track => track.stop());
+  }
+
+  function stopRecorder(quiet) {
+    if (!rec) return;
+    const sessionRec = rec;
+    sessionRec.cancelled = true;
+    if (sessionRec.timer) clearInterval(sessionRec.timer);
+    rec = null;
+    try { sessionRec.recorder.stop(); } catch (_) {}
+    if (sessionRec.stream) sessionRec.stream.getTracks().forEach(track => track.stop());
+    if (!quiet) paintRecorder();
+  }
+
+  async function finishRecording(sessionRec) {
+    if (!sessionRec || sessionRec.cancelled) return;
+    if (rec === sessionRec) rec = null;
+    const seconds = Math.max(1, Math.round((Date.now() - sessionRec.startedAt) / 1000));
+    const type = sessionRec.recorder.mimeType || (sessionRec.chunks[0] && sessionRec.chunks[0].type) || "audio/webm";
+    const blob = new Blob(sessionRec.chunks,{type});
+    paintRecorder();
+    if (!blob.size) {
+      show("Nothing was recorded. Hold the mic button a moment longer.");
+      return;
+    }
+    if (busy) return;
+    busy = true;
+    show("Sending your voice note...");
+    try {
+      await sendMedia("voice", blob, {seconds});
+      show("");
+    } catch (err) {
+      error(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function profile() {
+    profileTaps = 0;
+    const title = heading("My profile").replace("My profile</h1>",
+      '<button class="profile-title" type="button" data-action="profile-title">My profile</button></h1>');
+    setScreen("profile", toolbar() + title + '<section class="card"><div class="row">' +
+      avatarHtml(me, "xl") + '<div class="person-copy"><h2>' + userLabel(me) + "</h2>" +
+      '<span class="handle">' + (me.handle ? "@" + escape(me.handle) : "no handle yet") + "</span></div></div>" +
+      (me.bio ? '<p class="bio">' + escape(me.bio) + "</p>" : '<p class="quiet">No bio yet.</p>') +
+      '<p class="quiet">' + escape(me.email || "") + "</p></section>" +
+      '<div class="actions"><button data-action="edit">Edit profile</button>' +
+      (live ? '<button data-action="add-story">Add to story</button>' : "") +
+      '<button data-action="signout">Sign out</button></div>');
+  }
+
+  function editProfile() {
+    draftAvatar = me.avatar_url || "";
+    const face = draftAvatar
+      ? '<img src="' + escape(draftAvatar) + '" alt="">'
+      : escape((Array.from(me.name || "?")[0] || "?").toUpperCase());
+    setScreen("edit", toolbar() + heading("Edit profile") + '<div class="card"><form data-form="profile">' +
+      '<div class="avatar-pick"><button type="button" class="avatar xl" data-action="pick-avatar" ' +
+      'aria-label="Change your photo">' + face + "</button>" +
+      '<button type="button" data-action="pick-avatar">Change photo</button></div>' +
+      '<label>Display name<input name="name" required maxlength="60" value="' + escape(me.name || "") + '"></label>' +
+      '<label>Handle<input name="handle" required minlength="3" maxlength="20" pattern="[a-z0-9_]{3,20}" ' +
+      'autocapitalize="none" autocorrect="off" value="' + escape(me.handle || "") + '"></label>' +
+      '<label>Bio<textarea name="bio" maxlength="160" placeholder="A line about you">' +
+      escape(me.bio || "") + "</textarea></label>" +
+      '<button class="primary" type="submit">Save</button></form></div>');
+  }
+
+  function readDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(Error("Could not read that photo."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function onPickAvatar(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    const blob = await shrinkImage(file, 240, 0.8);
+    if (blob.size > 400000) throw Error("That photo is too large. Try a smaller one.");
+    draftAvatar = await readDataUrl(blob);
+    view.querySelectorAll('[data-action="pick-avatar"]').forEach(holder => {
+      if (holder.classList.contains("avatar")) {
+        holder.innerHTML = '<img src="' + escape(draftAvatar) + '" alt="">';
+      }
+    });
+  }
+
+  async function saveProfile(form) {
+    const name = String(form.elements.name.value || "").trim();
+    const handle = String(form.elements.handle.value || "").trim().toLowerCase();
+    const bio = String(form.elements.bio.value || "").trim();
+    if (!name) throw Error("Enter a display name.");
+    if (!/^[a-z0-9_]{3,20}$/.test(handle)) {
+      throw Error("Handles are 3 to 20 lowercase letters, numbers or underscores.");
+    }
+    if (bio.length > 160) throw Error("Keep the bio under 160 characters.");
+    const patch = {name, handle, bio, avatar_url:draftAvatar || ""};
+    if (!live) {
+      const data = demoData();
+      if (data.users.some(user => user.id !== me.id && user.handle === handle)) {
+        throw Error("That handle is taken. Try another one.");
+      }
+      const row = data.users.find(user => user.id === me.id);
+      if (row) Object.assign(row, patch);
+      localStorage.setItem(demoKey, JSON.stringify(data));
+      Object.assign(me, patch);
+      return profile();
+    }
+    if (handle !== me.handle) {
+      const taken = await findHandle(handle);
+      if (taken && taken.id !== me.id) throw Error("That handle is taken. Try another one.");
+    }
+    try {
+      await liveRequest("/rest/v1/profiles?id=eq." + encodeURIComponent(me.id), {
+        method:"PATCH", body:patch, prefer:"return=minimal"
+      });
+    } catch (err) {
+      if (err.status === 409) throw Error("That handle is taken. Try another one.");
+      throw err;
+    }
+    Object.assign(me, patch);
+    show("");
+    profile();
+  }
+
+  function drawTest() {
+    setScreen("test", heading("Test") +
+      '<p class="quiet">Creates two accounts and one message in the live database.</p>' +
+      '<div class="actions"><button class="primary" data-action="run-test">Run test</button></div>' +
+      '<ol class="test-results" aria-live="polite"></ol>');
+    if (!live) show("Live Supabase configuration is required to run this test.");
+    paintTest();
+  }
+
+  function paintTest() {
+    if (screen !== "test") return;
+    view.querySelector('[data-action="run-test"]').disabled = testRunning || !live;
+    view.querySelector(".test-results").innerHTML = testSteps.map((name,index) => {
+      const result = testResults[index];
+      return '<li><strong>' + result.status + '</strong> &middot; ' + name +
+        (result.detail ? '<samp>' + escape(result.detail) + '</samp>' : '') + '</li>';
+    }).join("");
+  }
+
+  async function testStep(index, work) {
+    try {
+      await work();
+      testResults[index] = {status:"PASS",detail:""};
+      return true;
+    } catch (err) {
+      testResults[index] = {status:"FAIL",detail:err.exactText || err.message || String(err)};
+      return false;
+    } finally {
+      paintTest();
+    }
+  }
+
+  function testAccount(label, runId) {
+    return {
+      email:"bchat-" + label.toLowerCase() + "-" + runId + "@example.com",
+      password:"Bc1!" + crypto.randomUUID(),
+      name:"B.Chat Test " + label,
+      handle:"t" + label.toLowerCase() + runId.slice(0,6)
+    };
+  }
+
+  async function registerTestAccount(account) {
+    const result = await request("/auth/v1/signup",{
+      method:"POST",body:{email:account.email,password:account.password,
+        data:{name:account.name,handle:account.handle}}
+    });
+    const id = (result?.user || result)?.id;
+    if (!id) throw Error("Supabase signup did not return a user ID.");
+    return id;
+  }
+
+  async function signInTestAccount(account, id, timeout) {
+    const result = await request("/auth/v1/token?grant_type=password",{
+      method:"POST",body:{email:account.email,password:account.password},timeout
+    });
+    if (!result?.access_token || result.user?.id !== id) {
+      throw Error("Supabase did not return a session for the expected test user.");
+    }
+    return result.access_token;
+  }
+
+  function requireTestStep(condition, detail) {
+    if (!condition) throw Error(detail);
+  }
+
+  async function pollTestConversation(aId, bId, accountB, text) {
+    const deadline = performance.now() + 6000;
+    const token = await signInTestAccount(accountB,bId,6000);
+    while (performance.now() < deadline) {
+      const timeout = Math.max(1,Math.floor(deadline - performance.now()));
+      const directions = await Promise.all([
+        request(conversationPath(aId,bId),{token,timeout}),
+        request(conversationPath(bId,aId),{token,timeout})
+      ]);
+      if (directions.flat().some(row =>
+        row.sender_id === aId && row.receiver_id === bId && row.body === text)) return;
+      const delay = Math.min(500,deadline - performance.now());
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve,delay));
+    }
+    throw Error("B did not receive the exact message within 6 seconds.");
+  }
+
+  async function runLiveTest() {
+    if (!live || testRunning) return;
+    const runId = crypto.randomUUID();
+    const a = testAccount("A",runId);
+    const b = testAccount("B",runId);
+    const text = "B.Chat live test " + runId;
+    let aId, bId;
+    testRunning = true;
+    testResults.fill({status:"Pending",detail:""});
+    paintTest();
+    try {
+      const aReady = await testStep(0,async () => { aId = await registerTestAccount(a); });
+      const bReady = await testStep(1,async () => { bId = await registerTestAccount(b); });
+      const sent = await testStep(2,async () => {
+        requireTestStep(aReady && bReady,"Requires both signups to pass.");
+        requireTestStep(aId !== bId,"Supabase returned the same user ID for both accounts.");
+        const token = await signInTestAccount(a,aId);
+        await request("/rest/v1/messages",{
+          method:"POST",token,prefer:"return=minimal",body:{sender_id:aId,receiver_id:bId,body:text}
+        });
+      });
+      await testStep(3,async () => {
+        requireTestStep(sent,"Requires step 3 to pass.");
+        await pollTestConversation(aId,bId,b,text);
+      });
+      await testStep(4,async () => {
+        requireTestStep(aReady,"Requires signup A to pass.");
+        const token = await signInTestAccount(a,aId);
+        const profiles = await request("/rest/v1/profiles?select=*",{token});
+        requireTestStep(Array.isArray(profiles) && profiles.some(row => row.id === aId),
+          "Account A is missing from the profile directory after signing in again.");
+      });
+    } finally {
+      testRunning = false;
+      paintTest();
+    }
+  }
+
+  function compareMessages(a,b) {
+    return Date.parse(a.created_at) - Date.parse(b.created_at) || String(a.id).localeCompare(String(b.id));
+  }
+
+  function between(message,a,b) {
+    return (message.sender_id === a && message.receiver_id === b) ||
+      (message.sender_id === b && message.receiver_id === a);
+  }
+
+  function conversationPath(from,to) {
+    return ("/rest/v1/messages?sender_id=eq." + encodeURIComponent(from) +
+      "&receiver_id=eq." + encodeURIComponent(to) +
+      "&select=id,sender_id,receiver_id,body,kind,media_path,media_mime,media_duration,created_at" +
+      "&order=created_at.desc,id.desc&limit=100");
+  }
+
+  function directedMessages(from,to) {
+    return liveRequest(conversationPath(from,to));
+  }
+
+  const pickPhotoInput = document.getElementById("pick-photo");
+  const pickStoryInput = document.getElementById("pick-story");
+  const pickAvatarInput = document.getElementById("pick-avatar");
+  pickPhotoInput.addEventListener("change", event => onPickPhoto(event).catch(error));
+  pickStoryInput.addEventListener("change", event => onPickStory(event).catch(error));
+  pickAvatarInput.addEventListener("change", event => onPickAvatar(event).catch(error));
+  document.addEventListener("input", event => {
+    if (event.target.id === "search") drawPeople();
+  });
+
+  const actions = {
+    start: () => begin(),
+    signin: () => drawAuth(false),
+    signup: () => drawAuth(true),
+    retry: () => directory(),
+    profile: () => profile(),
+    edit: () => editProfile(),
+    "profile-title": () => {
+      if (screen === "profile" && ++profileTaps === 5) return drawTest();
+      return null;
+    },
+    "run-test": () => runLiveTest(),
+    signout: () => signOut(),
+    "open-chat": holder => {
+      const person = people.find(row => row.id === holder.dataset.person);
+      if (!person) throw Error("That person is no longer in your conversations.");
+      return openChat(person);
+    },
+    "new-chat": () => newChat(),
+    "start-chat": () => {
+      if (!foundPerson) throw Error("Find someone by their handle first.");
+      return openChat(foundPerson);
+    },
+    back: () => {
+      if (screen === "test" || screen === "edit") return profile();
+      if (screen === "story") return closeStory();
+      if (screen === "chat" || screen === "profile" || screen === "newchat") return directory();
+      if (screen === "signup") return drawAuth(false);
+      return drawTitle();
+    },
+    "pick-photo": () => pickPhotoInput.click(),
+    record: () => toggleRecording(),
+    "stop-record": () => stopRecording(false),
+    "cancel-record": () => stopRecording(true),
+    react: holder => toggleReact(holder.dataset.message),
+    "play-voice": holder => playVoice(holder),
+    reaction: holder => setReaction(holder.dataset.emoji),
+    "clear-reaction": () => clearReaction(),
+    "open-photo": holder => openPhoto(holder.getAttribute("data-src")),
+    "close-photo": () => closePhoto(),
+    "open-story": holder => openStory(holder.dataset.story),
+    "add-story": () => addStory(),
+    "story-next": () => storyNext(),
+    "story-prev": () => storyPrev(),
+    "close-story": () => closeStory(),
+    "delete-story": holder => deleteStory(holder.dataset.storyId)
+  };
+
+  async function onClick(event) {
+    if (event.target.closest("audio")) return;
+    const holder = event.target.closest("[data-action]");
+    if (!holder) return;
+    const button = holder.tagName === "BUTTON" ? holder : holder.closest("button");
+    if (button && button.disabled) return;
+    const run = actions[holder.dataset.action];
+    if (!run) return;
+    show("");
+    if (button) button.disabled = true;
+    try {
+      await run(holder);
+    } catch (err) {
+      error(err);
+    } finally {
+      if (button && button.isConnected) button.disabled = false;
+    }
+  }
+
+  async function onSubmit(event) {
+    const form = event.target;
+    if (!form.dataset.form) return;
+    event.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit && submit.disabled) return;
+    show("");
+    if (submit) submit.disabled = true;
+    try {
+      if (form.dataset.form === "auth") await authenticate(new FormData(form), screen === "signup");
+      else if (form.dataset.form === "message") await send(form);
+      else if (form.dataset.form === "profile") await saveProfile(form);
+      else if (form.dataset.form === "find") await findPerson(form);
+    } catch (err) {
+      error(err);
+    } finally {
+      if (submit && submit.isConnected) submit.disabled = false;
+    }
+  }
+})();
+</script>
+</body>
+</html>
