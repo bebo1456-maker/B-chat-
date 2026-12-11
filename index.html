@@ -625,6 +625,12 @@ html[dir="rtl"] .bubble .txt{text-align:right}
 .legalblk:last-child{border-bottom:0}
 .legalblk h2{margin:0;font-size:var(--fs-m);font-weight:700}
 .legalblk p{margin:0;font-size:var(--fs-s);line-height:1.75;color:var(--muted)}
+/* ---------- v12: signup wizard ---------- */
+.wizhead{display:flex;align-items:center;gap:var(--s3);padding:0 var(--s5) var(--s2)}
+.wizbar{flex:1;display:flex;gap:5px}
+.wizbar i{flex:1;height:4px;border-radius:99px;background:var(--line-strong);transition:background .2s ease}
+.wizbar i.on{background:var(--accent)}
+.wizcount{font-size:var(--fs-xs);font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -4494,6 +4500,157 @@ function adoptHostGeometry(onChange) {
     },
     unblock: holder => unblockPerson(holder.dataset.person)
   });
+  /* ---------- v12: signup wizard, one field per page ---------- */
+  let wizard = null;
+
+  const WIZARD_TOTAL = 4;
+
+  function wizardBar(step) {
+    let out = "";
+    for (let i = 1; i <= WIZARD_TOTAL; i++) {
+      out += '<i class="' + (i <= step ? "on" : "") + '"></i>';
+    }
+    return '<div class="wizbar">' + out + "</div>" +
+      '<span class="wizcount">' + step + " \u0645\u0646 " + WIZARD_TOTAL + "</span>";
+  }
+
+  function wizardField(step) {
+    if (step === 1) {
+      return '<label class="field"><span>\u0627\u0644\u0628\u0631\u064a\u062f</span>' +
+        '<input name="email" required type="email" maxlength="254" autocomplete="email" ' +
+        'inputmode="email" placeholder="\u0628\u0631\u064a\u062f\u0643 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a" value="' + escape(wizard.email) + '"></label>';
+    }
+    if (step === 2) {
+      return '<label class="field"><span>\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0638\u0627\u0647\u0631</span>' +
+        '<input name="name" required maxlength="60" autocomplete="nickname" placeholder="\u0627\u0633\u0645\u0643" ' +
+        'value="' + escape(wizard.name) + '"></label>';
+    }
+    if (step === 3) {
+      return '<label class="field"><span>\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062a\u062e\u062f\u0645</span><span class="prefixed"><i>@</i>' +
+        '<input name="handle" required minlength="3" maxlength="20" pattern="[a-z0-9_]{3,20}" ' +
+        'placeholder="\u062d\u0631\u0648\u0641 \u0625\u0646\u062c\u0644\u064a\u0632\u064a \u0648\u0631\u0642\u0645 \u0648_" autocapitalize="none" autocorrect="off" ' +
+        'spellcheck="false" autocomplete="username" value="' + escape(wizard.handle) + '"></span></label>';
+    }
+    return '<label class="field"><span>\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631</span>' +
+      '<input name="password" type="password" ' + (live ? 'required minlength="6" ' : "") +
+      'autocomplete="new-password" placeholder="' +
+      (live ? "6 \u062d\u0631\u0648\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" : "\u0645\u0634 \u0645\u0637\u0644\u0648\u0628\u0629 \u0641\u064a \u0627\u0644\u062a\u062c\u0631\u0628\u0629") + '"></label>';
+  }
+
+  function wizardHint(step) {
+    if (step === 1) return "\u0647\u0646\u0633\u062a\u062e\u062f\u0645\u0647 \u0639\u0634\u0627\u0646 \u062a\u062f\u062e\u0644 \u0648\u062a\u0644\u0627\u0642\u064a \u062d\u0633\u0627\u0628\u0643.";
+    if (step === 2) return "\u062f\u0647 \u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0644\u064a \u0627\u0644\u0646\u0627\u0633 \u0647\u062a\u0634\u0648\u0641\u0647.";
+    if (step === 3) return "\u062f\u0647 \u0627\u0644\u0644\u064a \u0627\u0644\u0646\u0627\u0633 \u0647\u064a\u0644\u0627\u0642\u0648\u0643 \u0628\u064a\u0647. \u062d\u0631\u0648\u0641 \u0625\u0646\u062c\u0644\u064a\u0632\u064a \u0635\u063a\u064a\u0631\u0629 \u0648\u0623\u0631\u0642\u0627\u0645 \u0648_ \u0628\u0633.";
+    return live ? "\u0622\u062e\u0631 \u062e\u0637\u0648\u0629\u060c \u0648\u062e\u0644\u0627\u0635." : "\u0627\u0644\u062a\u062c\u0631\u0628\u0629 \u0628\u062a\u062a\u062c\u0627\u0647\u0644 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631.";
+  }
+
+  function wizardTitle(step) {
+    if (step === 1) return "\u0628\u0631\u064a\u062f\u0643";
+    if (step === 2) return "\u0627\u0633\u0645\u0643";
+    if (step === 3) return "\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062a\u062e\u062f\u0645";
+    return "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631";
+  }
+
+  function wizardHtml() {
+    const step = wizard.step;
+    const next = step === WIZARD_TOTAL ? "\u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062d\u0633\u0627\u0628" : "\u0627\u0644\u062a\u0627\u0644\u064a";
+    return '<div class="auth-head"><h1>' + escape(wizardTitle(step)) + "</h1>" +
+      '<p class="sub">' + escape(wizardHint(step)) + "</p></div>" +
+      '<div class="wizhead">' + wizardBar(step) + "</div>" +
+      '<form class="form" data-form="auth" autocomplete="on">' + wizardField(step) +
+      '<button class="btn primary wide" type="submit">' + escape(next) + "</button></form>" +
+      '<p class="fine center authfoot">\u0639\u0646\u062f\u0643 \u062d\u0633\u0627\u0628\u061f ' +
+      '<button type="button" class="link" data-action="wizard-cancel">\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644</button></p>';
+  }
+
+  function drawWizard() {
+    setScreen("signup", wizardHtml());
+    const handleField = view.querySelector('input[name="handle"]');
+    if (handleField) {
+      handleField.addEventListener("input", () => {
+        const value = handleField.value;
+        if (!/[A-Z]/.test(value)) return;
+        const at = handleField.selectionStart;
+        handleField.value = value.toLowerCase();
+        try { handleField.setSelectionRange(at, at); } catch (_) {}
+      });
+    }
+    const field = view.querySelector("input");
+    if (field) {
+      field.focus();
+      try { field.setSelectionRange(field.value.length, field.value.length); } catch (_) {}
+    }
+  }
+
+  const drawAuthV11 = drawAuth;
+  drawAuth = function (signup) {
+    if (!signup) {
+      wizard = null;
+      return drawAuthV11(false);
+    }
+    wizard = {step:1, email:"", name:"", handle:""};
+    return drawWizard();
+  };
+
+  const authenticateV11 = authenticate;
+  authenticate = async function (fields, signup) {
+    if (!signup || !wizard) return authenticateV11(fields, signup);
+    const step = wizard.step;
+    if (step === 1) {
+      const email = String(fields.get("email") || "").trim().toLowerCase();
+      if (!email) throw Error("\u0627\u0643\u062a\u0628 \u0628\u0631\u064a\u062f\u0643 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a.");
+      wizard.email = email;
+      wizard.step = 2;
+      drawWizard();
+      return;
+    }
+    if (step === 2) {
+      const name = String(fields.get("name") || "").trim();
+      if (!name) throw Error("\u0627\u0643\u062a\u0628 \u0627\u0633\u0645 \u064a\u0638\u0647\u0631 \u0644\u0644\u0646\u0627\u0633.");
+      wizard.name = name;
+      wizard.step = 3;
+      drawWizard();
+      return;
+    }
+    if (step === 3) {
+      const handle = String(fields.get("handle") || "").trim().toLowerCase();
+      if (!/^[a-z0-9_]{3,20}$/.test(handle)) {
+        throw Error("\u0627\u062e\u062a\u0627\u0631 \u0627\u0633\u0645 \u0645\u0633\u062a\u062e\u062f\u0645 \u0645\u0646 3 \u0644\u0640 20 \u062d\u0631\u0641 \u0625\u0646\u062c\u0644\u064a\u0632\u064a \u0635\u063a\u064a\u0631 \u0623\u0648 \u0631\u0642\u0645 \u0623\u0648 \u0634\u0631\u0637\u0629 \u0633\u0641\u0644\u064a\u0629.");
+      }
+      wizard.handle = handle;
+      wizard.step = 4;
+      drawWizard();
+      return;
+    }
+    const password = String(fields.get("password") || "");
+    const complete = new FormData();
+    complete.set("email", wizard.email);
+    complete.set("name", wizard.name);
+    complete.set("handle", wizard.handle);
+    complete.set("password", password);
+    wizard = null;
+    return authenticateV11(complete, true);
+  };
+
+  const backV11 = actions.back;
+  Object.assign(actions, {
+    back: () => {
+      if (screen === "signup" && wizard) {
+        if (wizard.step > 1) {
+          wizard.step -= 1;
+          return drawWizard();
+        }
+        wizard = null;
+        return drawAuth(false);
+      }
+      return backV11();
+    },
+    "wizard-cancel": () => {
+      wizard = null;
+      return drawAuth(false);
+    }
+  });
+
   /* ---------- boot ---------- */
   try {
     document.addEventListener("pointerdown", pressed);
