@@ -3415,6 +3415,7 @@ function adoptHostGeometry(onChange) {
       if (form.dataset.form === "auth") await authenticate(new FormData(form), screen === "signup");
       else if (form.dataset.form === "unlock") await tryUnlock(form);
       else if (form.dataset.form === "pin") await savePin(form);
+      else if (form.dataset.form === "nickname") await saveNickname(form);
       else if (form.dataset.form === "message") await send(form);
       else if (form.dataset.form === "profile") await saveProfile(form);
       else if (form.dataset.form === "find") await findPerson(form);
@@ -5380,6 +5381,150 @@ function adoptHostGeometry(onChange) {
       if (banner.textContent === text) show("");
     }, 3200);
   }
+
+  /* ---------- v16: contact nicknames, visible only to their owner ---------- */
+  let nicknames = new Map();
+
+  function nickOf(id) {
+    return (id && nicknames.get(id)) || "";
+  }
+
+  function shownName(person) {
+    if (!person) return "";
+    const nick = person.id ? nickOf(person.id) : "";
+    return nick || person.name || "";
+  }
+
+  const loadFeedV15 = loadFeed;
+  loadFeed = async function () {
+    await loadFeedV15();
+    nicknames = new Map();
+    if (!live || !me) return;
+    const rows = await liveRequest("/rest/v1/bchat_nicknames?select=contact_id,nickname").catch(() => []);
+    (Array.isArray(rows) ? rows : []).forEach(row => nicknames.set(row.contact_id, row.nickname));
+  };
+
+  const drawPeopleV15 = drawPeople;
+  drawPeople = function () {
+    drawPeopleV15();
+    view.querySelectorAll('.rowitem[data-action="open-chat"]').forEach(row => {
+      const nick = nickOf(row.dataset.person);
+      const slot = row.querySelector(".rowtop b");
+      if (nick && slot) slot.textContent = nick;
+    });
+  };
+
+  const paintChromeV15 = paintChrome;
+  paintChrome = function () {
+    paintChromeV15();
+    if (screen === "chat" && peer) {
+      const slot = appbar.querySelector(".who b");
+      const nick = nickOf(peer.id);
+      if (nick && slot) slot.textContent = nick;
+    }
+  };
+
+  const nameOfV15 = nameOf;
+  nameOf = function (userId) {
+    return nickOf(userId) || nameOfV15(userId);
+  };
+
+  const quoteHtmlV15 = quoteHtml;
+  quoteHtml = function (message, self) {
+    if (!currentGroup || !message || !message.reply_to_id) {
+      const out = quoteHtmlV15(message, self);
+      const nick = peer && peer.id ? nickOf(peer.id) : "";
+      if (!nick || !out || message.sender_id === self) return out;
+      return out.replace(escape(peer.name), escape(nick));
+    }
+    return quoteHtmlV15(message, self);
+  };
+
+  const paintReplyStripV15 = paintReplyStrip;
+  paintReplyStrip = function () {
+    paintReplyStripV15();
+    const nick = peer && peer.id ? nickOf(peer.id) : "";
+    if (!nick || !replyTo || replyTo.sender_id === me.id) return;
+    const slot = view.querySelector("#replyslot .rtext b");
+    if (slot) slot.textContent = nick;
+  };
+
+  function openNicknameScreen() {
+    if (!peer) return;
+    const current = nickOf(peer.id);
+    setScreen("nickname",
+      '<div class="auth-head"><h1>\u0627\u0633\u0645 \u0645\u0646 \u0639\u0646\u062f\u0643</h1>' +
+      '<p class="sub">\u0627\u0644\u0627\u0633\u0645 \u062f\u0647 \u0647\u064a\u0638\u0647\u0631\u0644\u0643 \u0627\u0646\u062a \u0628\u0633\u060c \u0645\u0643\u0627\u0646 \u0627\u0633\u0645\u0647 \u0627\u0644\u062d\u0642\u064a\u0642\u064a.</p></div>' +
+      '<form class="form" data-form="nickname">' +
+      '<label class="field"><span>\u0627\u0644\u0627\u0633\u0645</span>' +
+      '<input name="nickname" maxlength="40" autocomplete="off" placeholder="' +
+      escape(peer.name || "") + '" value="' + escape(current) + '"></label>' +
+      '<button class="btn primary wide" type="submit">\u062d\u0641\u0638</button></form>' +
+      (current ? '<p class="fine center authfoot"><button type="button" class="link" ' +
+        'data-action="nickname-clear">\u0634\u064a\u0644 \u0627\u0644\u0627\u0633\u0645 \u062f\u0647</button></p>' : ""));
+    const field = view.querySelector('input[name="nickname"]');
+    if (field) field.focus();
+  }
+
+  async function saveNickname(form) {
+    if (!peer) return;
+    if (!live) throw Error("\u0627\u0644\u0623\u0633\u0645\u0627\u0621 \u062f\u064a \u0645\u062d\u062a\u0627\u062c\u0629 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631.");
+    const value = String(form.elements.nickname.value || "").trim().slice(0, 40);
+    if (!value) return clearNickname();
+    await liveRequest("/rest/v1/bchat_nicknames?on_conflict=owner_id,contact_id", {
+      method:"POST",
+      prefer:"resolution=merge-duplicates,return=minimal",
+      body:{owner_id:me.id, contact_id:peer.id, nickname:value, updated_at:new Date().toISOString()}
+    });
+    nicknames.set(peer.id, value);
+    vibrate(12);
+    show("\u0627\u0644\u0627\u0633\u0645 \u0627\u062a\u062d\u0641\u0638.");
+    return openChat(peer);
+  }
+
+  async function clearNickname() {
+    if (!peer) return;
+    if (live) {
+      await liveRequest("/rest/v1/bchat_nicknames?owner_id=eq." + encodeURIComponent(me.id) +
+        "&contact_id=eq." + encodeURIComponent(peer.id), {method:"DELETE"});
+    }
+    nicknames.delete(peer.id);
+    show("\u0627\u0644\u0627\u0633\u0645 \u0627\u062a\u0634\u0627\u0644.");
+    return openChat(peer);
+  }
+
+  const barForV16 = barFor;
+  barFor = function (name) {
+    if (name === "nickname") return backBtn() + "<h1>\u0627\u0633\u0645 \u0645\u0646 \u0639\u0646\u062f\u0643</h1>";
+    return barForV16(name);
+  };
+
+  const openChatMenuV15 = openChatMenu;
+  openChatMenu = function () {
+    openChatMenuV15();
+    if (!peer || !sheetBox || sheetBox.hidden) return;
+    const panel = sheetBox.querySelector(".panel");
+    if (!panel || panel.querySelector('[data-action="set-nickname"]')) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "menurow";
+    button.setAttribute("data-action", "set-nickname");
+    button.innerHTML = '<span class="mi">' + iPerson + '</span><span class="grow">\u0633\u0645\u0651\u064a\u0647 \u0628\u0627\u0633\u0645 \u0645\u0646 \u0639\u0646\u062f\u0643</span></button>';
+    panel.insertBefore(button, panel.children[1] || null);
+  };
+
+  const backV15 = actions.back;
+  Object.assign(actions, {
+    back: () => {
+      if (screen === "nickname") return openChat(peer);
+      return backV15();
+    },
+    "set-nickname": () => {
+      closeSheet();
+      return openNicknameScreen();
+    },
+    "nickname-clear": () => clearNickname()
+  });
 
   /* ---------- boot ---------- */
   try {
