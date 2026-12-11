@@ -1405,7 +1405,7 @@ function adoptHostGeometry(onChange) {
   async function signPaths(bucket, paths) {
     const wanted = [];
     for (const path of paths) {
-      if (!path) continue;
+      if (!path || typeof path !== "string") continue;
       const hit = signed.get(bucket + "/" + path);
       if (!hit || hit.until <= Date.now()) wanted.push(path);
     }
@@ -1844,7 +1844,7 @@ function adoptHostGeometry(onChange) {
     const index = groups.findIndex(group => group.person.id === userId);
     if (index < 0) return;
     storyView = {groups, gi:index, si:0, from:screen};
-    await signPaths("stories", groups.flatMap(group => group.items.map(item => [item.media_path, item.audio_path])));
+    await signPaths("stories", groups.flatMap(group => group.items.flatMap(item => [item.media_path, item.audio_path])));
     await loadStoryReactions(groups.flatMap(group => group.items.map(item => item.id)));
     drawStory();
   }
