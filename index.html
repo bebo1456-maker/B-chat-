@@ -3413,6 +3413,8 @@ function adoptHostGeometry(onChange) {
     if (submit) submit.disabled = true;
     try {
       if (form.dataset.form === "auth") await authenticate(new FormData(form), screen === "signup");
+      else if (form.dataset.form === "unlock") await tryUnlock(form);
+      else if (form.dataset.form === "pin") await savePin(form);
       else if (form.dataset.form === "message") await send(form);
       else if (form.dataset.form === "profile") await saveProfile(form);
       else if (form.dataset.form === "find") await findPerson(form);
@@ -5126,6 +5128,246 @@ function adoptHostGeometry(onChange) {
       return openGroup(group);
     },
     "group-info": () => openGroupInfo()
+  });
+
+  /* ---------- v13: app PIN lock, stored on the device only ---------- */
+  let unlocked = false;
+  let lockBusy = false;
+
+  function lockKey() {
+    return "bchat.lock." + (me && me.id ? me.id : "guest");
+  }
+
+  function readLock() {
+    try {
+      const raw = localStorage.getItem(lockKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeLock(value) {
+    try {
+      if (value) localStorage.setItem(lockKey(), JSON.stringify(value));
+      else localStorage.removeItem(lockKey());
+    } catch (_) {}
+  }
+
+  function hasPin() {
+    const row = readLock();
+    return !!(row && row.hash && row.salt);
+  }
+
+  function randomSalt() {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes).map(byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function pinHash(salt, pin) {
+    const data = new TextEncoder().encode(salt + ":" + pin);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function storePin(pin) {
+    const salt = randomSalt();
+    writeLock({salt, hash: await pinHash(salt, pin), at: new Date().toISOString()});
+  }
+
+  function drawLock() {
+    unlocked = false;
+    stopNotifier();
+    stopPolling();
+    setScreen("lock",
+      '<div class="auth-head"><h1>\u0642\u0641\u0644 B.Chat</h1>' +
+      '<p class="sub">\u0627\u0643\u062a\u0628 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a \u0639\u0634\u0627\u0646 \u062a\u0643\u0645\u0644.</p></div>' +
+      '<form class="form" data-form="unlock">' +
+      '<label class="field"><span>\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a</span>' +
+      '<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" ' +
+      'required autocomplete="off" placeholder="4 \u0644\u0640 6 \u0623\u0631\u0642\u0627\u0645"></label>' +
+      '<button class="btn primary wide" type="submit">\u0627\u0641\u062a\u062d</button></form>' +
+      '<p class="fine center authfoot"><button type="button" class="link" data-action="lock-forgot">' +
+      '\u0646\u0633\u064a\u062a \u0627\u0644\u0631\u0642\u0645\u061f</button></p>');
+    const field = view.querySelector('input[name="pin"]');
+    if (field) field.focus();
+  }
+
+  async function tryUnlock(form) {
+    if (lockBusy) return;
+    const pin = String(form.elements.pin.value || "").trim();
+    const row = readLock();
+    if (!row || !row.hash) {
+      unlocked = true;
+      return directory();
+    }
+    if (!/^[0-9]{4,6}$/.test(pin)) throw Error("\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a \u0645\u0646 4 \u0644\u0640 6 \u0623\u0631\u0642\u0627\u0645.");
+    lockBusy = true;
+    try {
+      const hash = await pinHash(row.salt, pin);
+      if (hash !== row.hash) throw Error("\u0627\u0644\u0631\u0642\u0645 \u063a\u0644\u0637. \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.");
+      unlocked = true;
+      vibrate(12);
+      show("");
+      return directory();
+    } finally {
+      lockBusy = false;
+    }
+  }
+
+  async function forgetPin() {
+    const ok = await askConfirm("\u0647\u062a\u0634\u064a\u0644 \u0627\u0644\u0642\u0641\u0644\u061f",
+      "\u0647\u0646\u0634\u064a\u0644 \u0627\u0644\u0642\u0641\u0644 \u0645\u0646 \u0627\u0644\u062c\u0647\u0627\u0632 \u062f\u0647 \u0648\u0646\u0633\u062c\u0651\u0644 \u062e\u0631\u0648\u062c\u0643. \u0633\u062c\u0651\u0644 \u062f\u062e\u0648\u0644\u0643 \u062a\u0627\u0646\u064a \u0639\u0627\u062f\u064a\u060c \u0648\u0628\u0639\u062f\u0647\u0627 \u062a\u0642\u062f\u0631 \u062a\u062d\u0637 \u0631\u0642\u0645 \u062c\u062f\u064a\u062f.",
+      "\u0627\u0645\u0633\u062d \u0627\u0644\u0642\u0641\u0644");
+    if (!ok) return;
+    writeLock(null);
+    unlocked = false;
+    await signOut();
+  }
+
+  function openPinScreen(mode) {
+    closeSheet();
+    const row = readLock();
+    if (mode !== "set" && !hasPin()) mode = "set";
+    const current = mode === "set" ? ""
+      : '<label class="field"><span>\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u062d\u0627\u0644\u064a</span>' +
+        '<input name="current" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" required ' +
+        'autocomplete="off" placeholder="\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0642\u062f\u064a\u0645"></label>';
+    const next = mode === "remove" ? ""
+      : '<label class="field"><span>' + (mode === "set" ? "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a" : "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u062c\u062f\u064a\u062f") + "</span>" +
+        '<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" minlength="4" ' +
+        'required autocomplete="off" placeholder="4 \u0644\u0640 6 \u0623\u0631\u0642\u0627\u0645"></label>' +
+        '<label class="field"><span>\u062a\u0623\u0643\u064a\u062f \u0627\u0644\u0631\u0642\u0645</span>' +
+        '<input name="again" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" minlength="4" ' +
+        'required autocomplete="off" placeholder="\u0646\u0641\u0633 \u0627\u0644\u0631\u0642\u0645 \u062a\u0627\u0646\u064a"></label>';
+    const title = mode === "set" ? "\u062d\u0637 \u0631\u0642\u0645 \u0633\u0631\u064a" : mode === "change" ? "\u063a\u064a\u0651\u0631 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a" : "\u0634\u064a\u0644 \u0627\u0644\u0642\u0641\u0644";
+    setScreen("pinset",
+      '<div class="auth-head"><h1>' + escape(title) + "</h1>" +
+      '<p class="sub">\u0627\u0644\u0631\u0642\u0645 \u062f\u0647 \u0628\u064a\u062a\u062d\u0641\u0638 \u0639\u0644\u0649 \u062c\u0647\u0627\u0632\u0643 \u0628\u0633\u060c \u0648\u0645\u0634 \u0628\u064a\u062a\u0628\u0639\u062a \u0644\u0644\u0633\u064a\u0631\u0641\u0631.</p></div>' +
+      '<form class="form" data-form="pin">' +
+      '<input type="hidden" name="mode" value="' + escape(mode) + '">' +
+      current + next +
+      '<button class="btn primary wide" type="submit">' + (mode === "remove" ? "\u0634\u064a\u0644 \u0627\u0644\u0642\u0641\u0644" : "\u062d\u0641\u0638") + "</button>" +
+      "</form>");
+    const field = view.querySelector(mode === "set" ? 'input[name="pin"]' : 'input[name="current"]');
+    if (field) field.focus();
+  }
+
+  async function savePin(form) {
+    const mode = String(form.elements.mode.value || "set");
+    const row = readLock();
+    if (mode !== "set") {
+      const current = String(form.elements.current.value || "").trim();
+      if (!row || !row.hash) throw Error("\u0645\u0641\u064a\u0634 \u0631\u0642\u0645 \u0633\u0631\u064a \u0645\u062a\u0633\u062c\u0644 \u0639\u0644\u0649 \u0627\u0644\u062c\u0647\u0627\u0632 \u062f\u0647.");
+      const hash = await pinHash(row.salt, current);
+      if (hash !== row.hash) throw Error("\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u062d\u0627\u0644\u064a \u063a\u0644\u0637.");
+    }
+    if (mode === "remove") {
+      writeLock(null);
+      unlocked = true;
+      vibrate(12);
+      show("\u0627\u0644\u0642\u0641\u0644 \u0627\u062a\u0634\u0627\u0644.");
+      return profile();
+    }
+    const pin = String(form.elements.pin.value || "").trim();
+    const again = String(form.elements.again.value || "").trim();
+    if (!/^[0-9]{4,6}$/.test(pin)) throw Error("\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a \u0645\u0646 4 \u0644\u0640 6 \u0623\u0631\u0642\u0627\u0645.");
+    if (pin !== again) throw Error("\u0627\u0644\u0631\u0642\u0645\u064a\u0646 \u0645\u0634 \u0632\u064a \u0628\u0639\u0636.");
+    await storePin(pin);
+    unlocked = true;
+    vibrate(14);
+    show(mode === "set" ? "\u0627\u0644\u0642\u0641\u0644 \u0627\u062a\u0641\u0639\u0651\u0644." : "\u0627\u0644\u0631\u0642\u0645 \u0627\u062a\u063a\u064a\u0631.");
+    return profile();
+  }
+
+  function openLockMenu() {
+    if (!sheetBox) return;
+    const on = hasPin();
+    const row = (action, icon, label, extra) =>
+      '<button type="button" class="menurow' + (extra || "") + '" data-action="' + action + '">' +
+      '<span class="mi">' + icon + '</span><span class="grow">' + label + "</span></button>";
+    sheetBox.innerHTML = '<div class="backdrop" data-action="close-sheet"></div>' +
+      '<div class="panel cols1" role="dialog" aria-label="\u0642\u0641\u0644 \u0627\u0644\u062a\u0637\u0628\u064a\u0642"><span class="grab"></span>' +
+      '<div class="sheethead"><b>\u0642\u0641\u0644 \u0627\u0644\u062a\u0637\u0628\u064a\u0642</b></div>' +
+      '<p class="fine">' + (on
+        ? "\u0627\u0644\u0642\u0641\u0644 \u0634\u063a\u0627\u0644. \u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u0647\u064a\u0637\u0644\u0628 \u0627\u0644\u0631\u0642\u0645 \u0644\u0645\u0627 \u064a\u062a\u0641\u062a\u062d \u0623\u0648 \u064a\u0631\u062c\u0639 \u0645\u0646 \u0627\u0644\u062e\u0644\u0641\u064a\u0629."
+        : "\u0645\u0641\u064a\u0634 \u0642\u0641\u0644. \u062d\u0637 \u0631\u0642\u0645 \u0633\u0631\u064a \u0639\u0634\u0627\u0646 \u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u064a\u0637\u0644\u0628\u0647 \u0644\u0645\u0627 \u064a\u062a\u0641\u062a\u062d.") + "</p>" +
+      (on
+        ? row("pin-change", iShield, "\u063a\u064a\u0651\u0631 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a") + row("pin-remove", iBan, "\u0634\u064a\u0644 \u0627\u0644\u0642\u0641\u0644", " danger")
+        : row("pin-set", iShield, "\u062d\u0637 \u0631\u0642\u0645 \u0633\u0631\u064a")) +
+      "</div>";
+    sheetBox.hidden = false;
+  }
+
+  const barForV13 = barFor;
+  barFor = function (name) {
+    if (name === "pinset") return backBtn() + "<h1>\u0642\u0641\u0644 \u0627\u0644\u062a\u0637\u0628\u064a\u0642</h1>";
+    return barForV13(name);
+  };
+
+  const paintChromeV13 = paintChrome;
+  paintChrome = function () {
+    if (screen === "lock") {
+      appbar.hidden = true;
+      tabbar.hidden = true;
+      return;
+    }
+    return paintChromeV13();
+  };
+
+  const directoryV13 = directory;
+  directory = function () {
+    if (hasPin() && !unlocked) return drawLock();
+    return directoryV13();
+  };
+
+  const profileV13 = profile;
+  profile = function () {
+    const result = profileV13();
+    const menu = view.querySelector(".menu");
+    if (!menu) return result;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-action", "app-lock");
+    button.innerHTML = '<span class="mi">' + iShield + '</span><span class="grow">\u0642\u0641\u0644 \u0627\u0644\u062a\u0637\u0628\u064a\u0642</span>' +
+      '<span class="chev">' + (hasPin() ? "\u0634\u063a\u0627\u0644" : "\u0645\u0642\u0641\u0648\u0644 \u0644\u0633\u0647") + "</span>";
+    menu.insertBefore(button, menu.firstChild);
+    return result;
+  };
+
+  const authenticateV13 = authenticate;
+  authenticate = async function (fields, signup) {
+    const before = unlocked;
+    unlocked = true;
+    try {
+      return await authenticateV13(fields, signup);
+    } catch (err) {
+      unlocked = before;
+      throw err;
+    }
+  };
+
+  const backV13 = actions.back;
+  Object.assign(actions, {
+    back: () => {
+      if (screen === "pinset") return profile();
+      if (screen === "lock") return null;
+      return backV13();
+    },
+    "app-lock": () => openLockMenu(),
+    "pin-set": () => openPinScreen("set"),
+    "pin-change": () => openPinScreen("change"),
+    "pin-remove": () => openPinScreen("remove"),
+    "lock-forgot": () => forgetPin()
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (hasPin()) unlocked = false;
+      return;
+    }
+    if (hasPin() && !unlocked && screen !== "lock" && me) drawLock();
   });
 
   /* ---------- boot ---------- */
