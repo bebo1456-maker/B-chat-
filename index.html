@@ -3506,7 +3506,7 @@ function adoptHostGeometry(onChange) {
       const what = row.kind === "image" ? "\u0635\u0648\u0631\u0629"
         : row.kind === "voice" ? "\u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629"
         : (row.body || "");
-      toast(name ? name + ": " + what : what);
+      toast("\u0631\u0633\u0627\u0644\u0629 \u062c\u062f\u064a\u062f\u0629");
       unreadCounts.set(row.sender_id, (unreadCounts.get(row.sender_id) || 0) + 1);
       changed = true;
     }
@@ -5036,7 +5036,7 @@ function adoptHostGeometry(onChange) {
         : row.kind === "video" ? "\u0641\u064a\u062f\u064a\u0648"
         : row.kind === "file" ? "\u0645\u0644\u0641"
         : (row.body || "");
-      toast(group.name + " \u00b7 " + nameOf(row.sender_id) + ": " + what);
+      toast("\u0631\u0633\u0627\u0644\u0629 \u062c\u062f\u064a\u062f\u0629");
       const key = groupKey(group.id);
       unreadCounts.set(key, (unreadCounts.get(key) || 0) + 1);
       changed = true;
@@ -5369,6 +5369,17 @@ function adoptHostGeometry(onChange) {
     }
     if (hasPin() && !unlocked && screen !== "lock" && me) drawLock();
   });
+
+  /* ---------- v15: generic in-app notification ---------- */
+  let toastTimer = null;
+
+  function toast(text) {
+    show(text);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (banner.textContent === text) show("");
+    }, 3200);
+  }
 
   /* ---------- boot ---------- */
   try {
