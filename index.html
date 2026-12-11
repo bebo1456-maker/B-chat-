@@ -625,6 +625,17 @@ html[dir="rtl"] .bubble .txt{text-align:right}
 .legalblk:last-child{border-bottom:0}
 .legalblk h2{margin:0;font-size:var(--fs-m);font-weight:700}
 .legalblk p{margin:0;font-size:var(--fs-s);line-height:1.75;color:var(--muted)}
+/* ---------- v11: group chats ---------- */
+.grouplist{display:grid}
+.groupnew .avatar{background:rgba(92,192,140,.12);color:var(--accent)}
+.groupnew .gicon{display:grid;place-items:center}
+.groupnew .gicon svg{width:22px;height:22px}
+.gname{align-self:flex-start;max-width:84%;margin:7px 2px -1px;font-size:var(--fs-xs);font-weight:700;color:var(--accent);letter-spacing:0}
+.picklist{display:grid;gap:2px;max-height:42vh;overflow-y:auto;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);padding:6px}
+.pick{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:var(--r-s)}
+.pick:active{background:rgba(255,255,255,.05)}
+.pick input{width:20px;height:20px;flex:none;accent-color:#54b586}
+.pickname{font-size:var(--fs-m);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -2767,7 +2778,7 @@ function adoptHostGeometry(onChange) {
     const file = input.files && input.files[0];
     input.value = "";
     input.removeAttribute("capture");
-    if (!file || !peer || busy) return;
+    if (!file || (!peer && !currentGroup) || busy) return;
     busy = true;
     show("\u0628\u0646\u0628\u0639\u062a \u0635\u0648\u0631\u062a\u0643...");
     try {
@@ -2806,7 +2817,7 @@ function adoptHostGeometry(onChange) {
   async function toggleRecording() {
     if (rec) return stopRecording(false);
     if (!live) throw Error("\u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0635\u0648\u062a\u064a\u0629 \u0645\u062d\u062a\u0627\u062c\u0629 \u0646\u0633\u062e\u0629 \u0645\u062a\u0635\u0644\u0629.");
-    if (!peer) throw Error("\u0627\u0641\u062a\u062d \u0645\u062d\u0627\u062f\u062b\u0629 \u0627\u0644\u0623\u0648\u0644.");
+    if (!peer && !currentGroup) throw Error("\u0627\u0641\u062a\u062d \u0645\u062d\u0627\u062f\u062b\u0629 \u0627\u0644\u0623\u0648\u0644.");
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
       throw Error("\u0627\u0644\u0645\u062a\u0635\u0641\u062d \u062f\u0647 \u0645\u0634 \u0628\u064a\u0633\u062c\u0644 \u0635\u0648\u062a.");
     }
@@ -3397,6 +3408,7 @@ function adoptHostGeometry(onChange) {
     try {
       if (form.dataset.form === "auth") await authenticate(new FormData(form), screen === "signup");
       else if (form.dataset.form === "message") await send(form);
+      else if (form.dataset.form === "group") await createGroup(form);
       else if (form.dataset.form === "profile") await saveProfile(form);
       else if (form.dataset.form === "find") await findPerson(form);
     } catch (err) {
@@ -3814,7 +3826,7 @@ function adoptHostGeometry(onChange) {
 
   /* ---------- files and video ---------- */
   async function sendFile(file, kind) {
-    if (!file || !peer || busy) return;
+    if (!file || (!peer && !currentGroup) || busy) return;
     if (file.size > FILE_LIMIT) {
       throw Error("\u0627\u0644\u0645\u0644\u0641 \u0643\u0628\u064a\u0631. \u0623\u0642\u0635\u0649 \u062d\u0627\u062c\u0629 25 \u0645\u064a\u062c\u0627.");
     }
@@ -3853,7 +3865,7 @@ function adoptHostGeometry(onChange) {
     const file = input.files && input.files[0];
     input.value = "";
     input.removeAttribute("capture");
-    if (!file || !peer || busy) return;
+    if (!file || (!peer && !currentGroup) || busy) return;
     if (String(file.type || "").indexOf("video/") === 0) {
       await sendFile(file, "video");
       return;
@@ -3886,7 +3898,7 @@ function adoptHostGeometry(onChange) {
     const input = event.target;
     const file = input.files && input.files[0];
     input.value = "";
-    if (!file || !peer || busy) return;
+    if (!file || (!peer && !currentGroup) || busy) return;
     await sendFile(file, "file");
   }
 
@@ -4494,6 +4506,472 @@ function adoptHostGeometry(onChange) {
     },
     unblock: holder => unblockPerson(holder.dataset.person)
   });
+  /* ---------- v11: group chats ---------- */
+  const iGroup = '<svg viewBox="0 0 24 24" ' + stroke + '><circle cx="9" cy="8.8" r="3.2"/><path d="M3.6 19.2c.7-3 2.9-4.6 5.4-4.6s4.7 1.6 5.4 4.6"/><circle cx="17.2" cy="9.8" r="2.5"/><path d="M15.9 14.6c2.5-.3 4.4 1.2 4.9 4.4"/></svg>';
+  const GROUP_FIELDS = "id,sender_id,receiver_id,body,kind,media_path,media_mime,media_duration,media_name,media_size,reply_to_id,forward_of_id,created_at,deleted_at";
+
+  let groups = [];
+  let groupPreviews = [];
+  let groupNames = new Map();
+  let currentGroup = null;
+  let groupIncomingCursor = null;
+
+  function groupKey(id) {
+    return "g:" + id;
+  }
+
+  function nameOf(userId) {
+    const row = groupNames.get(userId);
+    if (row && row.name) return row.name;
+    const person = people.find(item => item.id === userId);
+    return (person && person.name) || "\u0639\u0636\u0648";
+  }
+
+  function memberCountLabel(group) {
+    const count = (group && group.member_ids ? group.member_ids : []).length;
+    if (!count) return "\u062c\u0631\u0648\u0628";
+    return count + (count === 1 ? " \u0639\u0636\u0648" : " \u0623\u0639\u0636\u0627\u0621");
+  }
+
+  const loadFeedV10 = loadFeed;
+  loadFeed = async function () {
+    await loadFeedV10();
+    groups = [];
+    groupPreviews = [];
+    groupNames = new Map();
+    if (!live || !me) return;
+    const [groupRows, memberRows, groupMessages, peopleRows] = await Promise.all([
+      liveRequest("/rest/v1/bchat_groups?select=id,name,created_by,created_at&order=created_at.desc&limit=80").catch(() => []),
+      liveRequest("/rest/v1/bchat_group_members?select=group_id,user_id").catch(() => []),
+      liveRequest("/rest/v1/messages?select=id,sender_id,group_id,body,kind,created_at&group_id=not.is.null&deleted_at=is.null&order=created_at.desc,id.desc&limit=200").catch(() => []),
+      liveRequest("/rest/v1/rpc/bchat_my_group_people", {method:"POST", body:{}}).catch(() => [])
+    ]);
+    const byGroup = new Map();
+    (Array.isArray(memberRows) ? memberRows : []).forEach(row => {
+      if (!byGroup.has(row.group_id)) byGroup.set(row.group_id, []);
+      byGroup.get(row.group_id).push(row.user_id);
+    });
+    groups = (Array.isArray(groupRows) ? groupRows : []).map(row => ({
+      id:row.id, name:row.name, created_by:row.created_by, created_at:row.created_at,
+      member_ids:byGroup.get(row.id) || []
+    }));
+    (Array.isArray(peopleRows) ? peopleRows : []).forEach(row => groupNames.set(row.user_id, row));
+    groupPreviews = (Array.isArray(groupMessages) ? groupMessages : []).slice().sort(compareMessages);
+  };
+
+  function lastInGroup(groupId) {
+    for (let i = groupPreviews.length - 1; i >= 0; i--) {
+      if (groupPreviews[i].group_id === groupId) return groupPreviews[i];
+    }
+    return null;
+  }
+
+  function groupRowHtml(group) {
+    const recent = lastInGroup(group.id);
+    let preview = "\u0627\u0628\u062f\u0623 \u0627\u0644\u0643\u0644\u0627\u0645 \u0641\u064a \u0627\u0644\u062c\u0631\u0648\u0628";
+    let when = "";
+    if (recent) {
+      when = shortWhen(recent.created_at);
+      const who = recent.sender_id === me.id ? "\u0623\u0646\u062a" : nameOf(recent.sender_id);
+      const what = recent.kind === "image" ? "\u0635\u0648\u0631\u0629"
+        : recent.kind === "voice" ? "\u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629"
+        : recent.kind === "video" ? "\u0641\u064a\u062f\u064a\u0648"
+        : recent.kind === "file" ? "\u0645\u0644\u0641"
+        : (recent.body || "");
+      preview = who + ": " + what;
+    }
+    return '<button type="button" class="rowitem" data-action="open-group" data-group="' + escape(group.id) +
+      '" data-person="' + escape(groupKey(group.id)) + '">' + avatarHtml({name:group.name}) +
+      '<span class="rowbody"><span class="rowtop"><b>' + escape(group.name) + "</b>" +
+      (when ? '<time dir="ltr">' + escape(when) + "</time>" : "") + "</span>" +
+      '<span class="rowsub">' + escape(preview) + "</span></span></button>";
+  }
+
+  const drawPeopleV10 = drawPeople;
+  drawPeople = function () {
+    drawPeopleV10();
+    const box = view.querySelector("#people");
+    if (!box) return;
+    const field = view.querySelector("#search");
+    const filter = (field ? field.value : "").trim().toLocaleLowerCase();
+    const matches = groups.filter(group => !filter || String(group.name || "").toLocaleLowerCase().includes(filter));
+    let html = matches.map(groupRowHtml).join("");
+    if (!filter) {
+      html += '<button type="button" class="rowitem groupnew" data-action="new-group">' +
+        '<span class="avatar"><span class="gicon">' + iGroup + "</span></span>" +
+        '<span class="rowbody"><span class="rowtop"><b>\u062c\u0631\u0648\u0628 \u062c\u062f\u064a\u062f</b></span>' +
+        '<span class="rowsub">\u0627\u062e\u062a\u0627\u0631 \u0646\u0627\u0633 \u0648\u0627\u0628\u062f\u0623 \u062c\u0631\u0648\u0628 \u0645\u0639\u0627\u0647\u0645</span></span></button>';
+    }
+    if (!html) return;
+    const wrap = document.createElement("div");
+    wrap.className = "grouplist";
+    wrap.innerHTML = html;
+    if (matches.length) {
+      const empty = box.querySelector(".empty");
+      if (empty) empty.remove();
+    }
+    box.insertBefore(wrap, box.firstChild);
+  };
+
+  async function openGroup(group) {
+    if (!group || !group.id) throw Error("\u0627\u062e\u062a\u0627\u0631 \u062c\u0631\u0648\u0628 \u0627\u0644\u0623\u0648\u0644.");
+    currentGroup = group;
+    peer = null;
+    reactTarget = null;
+    currentReactions = [];
+    setScreen("chat",
+      '<div id="log" class="log" role="log" aria-label="\u0631\u0633\u0627\u0626\u0644">' + skelLog() + "</div>" +
+      '<div id="recslot"></div>' +
+      '<form class="composer" data-form="message">' +
+      '<button type="button" class="iconbtn" data-action="open-sheet" aria-label="\u0625\u0631\u0641\u0627\u0642">' + iPlus + "</button>" +
+      '<textarea name="message" rows="1" aria-label="\u0631\u0633\u0627\u0644\u0629" placeholder="\u0631\u0633\u0627\u0644\u0629 \u0644\u0644\u062c\u0631\u0648\u0628" maxlength="2000"></textarea>' +
+      '<button type="submit" class="iconbtn send" data-empty="1" aria-label="\u0625\u0631\u0633\u0627\u0644">' + iSend + "</button>" +
+      "</form>", "chat-screen");
+    messageSignature = null;
+    clearUnread(groupKey(group.id));
+    seenIds = new Set();
+    applyAppearance();
+    poll = setInterval(() => refreshChat().catch(error), 2000);
+    return refreshChat();
+  }
+
+  const refreshChatV10 = refreshChat;
+  refreshChat = function () {
+    if (!currentGroup) return refreshChatV10();
+    if (refreshing || screen !== "chat") return refreshing || Promise.resolve();
+    const version = generation;
+    const self = me.id;
+    const group = currentGroup;
+    const task = (async () => {
+      try {
+        let messages = [];
+        let rows = [];
+        if (live) {
+          const found = await liveRequest("/rest/v1/messages?group_id=eq." + encodeURIComponent(group.id) +
+            "&select=" + GROUP_FIELDS + "&deleted_at=is.null&order=created_at.desc,id.desc&limit=100");
+          messages = (Array.isArray(found) ? found : []).slice().reverse();
+          const ids = messages.map(message => message.id).filter(Boolean);
+          if (ids.length) {
+            rows = await liveRequest("/rest/v1/message_reactions?select=message_id,user_id,emoji&message_id=in.(" +
+              ids.map(encodeURIComponent).join(",") + ")") || [];
+          }
+        }
+        if (generation !== version) return;
+        messages.sort(compareMessages);
+        if (live) {
+          const media = messages.filter(message => message.media_path).map(message => message.media_path);
+          if (media.length) await signPaths("chat-media", media);
+          if (generation !== version) return;
+        }
+        const media = messages.map(message => signedFor("chat-media", message.media_path) || "").join("|");
+        const signature = JSON.stringify(messages) + "|" + JSON.stringify(rows) + "|" + media + "|group";
+        if (signature === messageSignature) return;
+        const log = view.querySelector("#log");
+        if (!log) return;
+        const scrollDown = messageSignature === null || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+        messageSignature = signature;
+        currentReactions = rows;
+        currentMessages = messages;
+        freshMode = seenIds.size > 0;
+        log.innerHTML = messages.length
+          ? '<div class="loginner">' + renderLog(messages, self, rows) + "</div>"
+          : '<div class="empty"><span class="ico">' + iChat + "</span><b>\u0644\u0633\u0647 \u0645\u0641\u064a\u0634 \u0631\u0633\u0627\u0626\u0644</b>" +
+            "<p>\u0627\u0643\u062a\u0628 \u0623\u0648\u0644 \u0631\u0633\u0627\u0644\u0629 \u0641\u064a \u0627\u0644\u062c\u0631\u0648\u0628\u060c \u0648\u0643\u0644 \u0627\u0644\u0623\u0639\u0636\u0627\u0621 \u0647\u064a\u0634\u0648\u0641\u0648\u0647\u0627.</p></div>";
+        const pin = () => { log.scrollTop = log.scrollHeight; };
+        log.querySelectorAll("img").forEach(image => {
+          if (image.complete) return;
+          image.addEventListener("load", () => {
+            requestAnimationFrame(() => {
+              if (log.scrollHeight - log.scrollTop - log.clientHeight < 340) pin();
+            });
+          }, {once:true});
+        });
+        if (scrollDown) pin();
+      } catch (err) {
+        if (generation === version) throw err;
+      }
+    })();
+    refreshing = task.finally(() => {
+      if (generation === version) refreshing = null;
+    });
+    return refreshing;
+  };
+
+  const bubbleHtmlV10 = bubbleHtml;
+  bubbleHtml = function (message, self, rows, prev) {
+    const out = bubbleHtmlV10(message, self, rows, prev);
+    if (!currentGroup || !message || message.sender_id === self) return out;
+    const start = !prev || prev.sender_id !== message.sender_id ||
+      (Date.parse(message.created_at) - Date.parse(prev.created_at)) > 300000;
+    if (!start) return out;
+    return '<span class="gname">' + escape(nameOf(message.sender_id)) + "</span>" + out;
+  };
+
+  const sendV10 = send;
+  send = async function (form) {
+    if (!currentGroup) return sendV10(form);
+    const input = form.elements.message;
+    const body = input.value.trim();
+    if (!body) return;
+    const quoted = replyTo;
+    const version = generation;
+    const message = {sender_id:me.id, receiver_id:null, group_id:currentGroup.id, body, kind:"text"};
+    if (quoted) message.reply_to_id = quoted.id;
+    await postMessage(message);
+    if (generation !== version) return;
+    input.value = "";
+    input.style.height = "";
+    replyTo = null;
+    paintReplyStrip();
+    const sendBtn = form.querySelector(".send");
+    if (sendBtn) sendBtn.dataset.empty = "1";
+    vibrate(12);
+    messageSignature = null;
+    await refreshChat();
+    const log = view.querySelector("#log");
+    if (generation === version && log) log.scrollTop = log.scrollHeight;
+  };
+
+  const sendMediaV10 = sendMedia;
+  sendMedia = async function (kind, blob, extra) {
+    if (!currentGroup) return sendMediaV10(kind, blob, extra);
+    const version = generation;
+    const mime = (String(blob.type || "").split(";")[0].trim()) ||
+      (kind === "image" ? "image/jpeg" : "audio/webm");
+    const path = me.id + "/" + crypto.randomUUID() + "." +
+      extensionFor(mime, kind === "image" ? "jpg" : "webm");
+    await upload("chat-media", path, blob);
+    await postMessage({
+      sender_id:me.id,
+      receiver_id:null,
+      group_id:currentGroup.id,
+      body: kind === "image" ? "\u0635\u0648\u0631\u0629" : "\u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629",
+      kind,
+      media_path:path,
+      media_mime:mime,
+      media_duration: kind === "voice" ? Math.max(1, Math.round((extra && extra.seconds) || 1)) : null
+    });
+    if (generation !== version) return;
+    messageSignature = null;
+    await refreshChat();
+    const log = view.querySelector("#log");
+    if (generation === version && log) log.scrollTop = log.scrollHeight;
+  };
+
+  const sendFileV10 = sendFile;
+  sendFile = async function (file, kind) {
+    if (!currentGroup) return sendFileV10(file, kind);
+    if (!file || busy) return;
+    if (file.size > FILE_LIMIT) {
+      throw Error("\u0627\u0644\u0645\u0644\u0641 \u0643\u0628\u064a\u0631. \u0623\u0642\u0635\u0649 \u062d\u0627\u062c\u0629 25 \u0645\u064a\u062c\u0627.");
+    }
+    busy = true;
+    show(kind === "video" ? "\u0628\u0646\u0628\u0639\u062a \u0627\u0644\u0641\u064a\u062f\u064a\u0648..." : "\u0628\u0646\u0628\u0639\u062a \u0627\u0644\u0645\u0644\u0641...");
+    try {
+      const mime = String(file.type || "").split(";")[0].trim() || "application/octet-stream";
+      const path = me.id + "/" + crypto.randomUUID() + "." + extensionFor(mime, "bin");
+      await upload("chat-media", path, file);
+      await postMessage({
+        sender_id:me.id,
+        receiver_id:null,
+        group_id:currentGroup.id,
+        body: kind === "video" ? "\u0641\u064a\u062f\u064a\u0648" : (file.name || "\u0645\u0644\u0641"),
+        kind,
+        media_path:path,
+        media_mime:mime,
+        media_name:file.name || (kind === "video" ? "\u0641\u064a\u062f\u064a\u0648" : "\u0645\u0644\u0641"),
+        media_size:file.size,
+        media_duration:null
+      });
+      messageSignature = null;
+      await refreshChat();
+      const log = view.querySelector("#log");
+      if (log) log.scrollTop = log.scrollHeight;
+      vibrate(12);
+      show("");
+    } catch (err) {
+      error(err);
+    } finally {
+      busy = false;
+    }
+  };
+
+  function newGroup() {
+    const list = people.filter(person => !isBlocked(person.id));
+    setScreen("newgroup", '<div class="stack pad">' +
+      '<p class="sub">\u0627\u0643\u062a\u0628 \u0627\u0633\u0645 \u0627\u0644\u062c\u0631\u0648\u0628\u060c \u0648\u0627\u062e\u062a\u0627\u0631 \u0645\u064a\u0646 \u0645\u0639\u0627\u0643 \u0641\u064a\u0647.</p>' +
+      '<form class="form flush" data-form="group">' +
+      '<label class="field"><span>\u0627\u0633\u0645 \u0627\u0644\u062c\u0631\u0648\u0628</span>' +
+      '<input name="name" required minlength="2" maxlength="40" placeholder="\u0645\u062b\u0644\u0627\u064b: \u0635\u062d\u0627\u0628 \u0627\u0644\u0645\u062f\u0631\u0633\u0629" autocomplete="off"></label>' +
+      (list.length
+        ? '<div class="picklist">' + list.map(person =>
+            '<label class="pick"><input type="checkbox" name="member" value="' + escape(person.id) + '">' +
+            avatarHtml(person, "sm") + '<span class="pickname">' + escape(person.name) + "</span></label>").join("") + "</div>"
+        : '<p class="fine">\u0644\u0633\u0647 \u0645\u0641\u064a\u0634 \u0646\u0627\u0633 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643. \u0627\u0628\u062f\u0623 \u0645\u062d\u0627\u062f\u062b\u0629 \u0645\u0639 \u062d\u062f \u0627\u0644\u0623\u0648\u0644\u060c \u0648\u0628\u0639\u062f\u064a\u0646 \u0627\u0639\u0645\u0644 \u062c\u0631\u0648\u0628.</p>') +
+      '<button class="btn wide primary" type="submit">' + iGroup + "\u0623\u0646\u0634\u0626 \u0627\u0644\u062c\u0631\u0648\u0628</button>" +
+      "</form></div>");
+  }
+
+  async function createGroup(form) {
+    const name = String(form.elements.name.value || "").trim();
+    if (name.length < 2) throw Error("\u0627\u0633\u0645 \u0627\u0644\u062c\u0631\u0648\u0628 \u0642\u0635\u064a\u0631 \u0623\u0648\u064a.");
+    if (!live) throw Error("\u0627\u0644\u062c\u0631\u0648\u0628\u0627\u062a \u0645\u062d\u062a\u0627\u062c\u0629 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631.");
+    const picked = Array.from(form.querySelectorAll('input[name="member"]:checked')).map(box => box.value);
+    if (!picked.length) throw Error("\u0627\u062e\u062a\u0627\u0631 \u0634\u062e\u0635 \u0648\u0627\u062d\u062f \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644.");
+    show("\u0628\u0646\u0639\u0645\u0644 \u0627\u0644\u062c\u0631\u0648\u0628...");
+    const created = await liveRequest("/rest/v1/bchat_groups", {
+      method:"POST", prefer:"return=representation", body:{name, created_by:me.id}
+    });
+    const group = Array.isArray(created) ? created[0] : created;
+    if (!group || !group.id) throw Error("\u0645\u0634 \u0642\u0627\u062f\u0631 \u0623\u0639\u0645\u0644 \u0627\u0644\u062c\u0631\u0648\u0628 \u062f\u0644\u0648\u0642\u062a\u064a.");
+    const members = [me.id].concat(picked).map(userId => ({group_id:group.id, user_id:userId}));
+    await liveRequest("/rest/v1/bchat_group_members", {method:"POST", prefer:"return=minimal", body:members});
+    show("");
+    vibrate(14);
+    await directory();
+    await openGroup({
+      id:group.id, name:group.name, created_by:group.created_by,
+      created_at:group.created_at, member_ids:[me.id].concat(picked)
+    });
+  }
+
+  function openGroupInfo() {
+    if (!currentGroup || !sheetBox) return;
+    const members = (currentGroup.member_ids || []).map(id => {
+      const row = groupNames.get(id) || {};
+      return {id, name:row.name || nameOf(id), handle:row.handle || "", avatar_url:row.avatar_url || ""};
+    });
+    sheetBox.innerHTML = '<div class="backdrop" data-action="close-sheet"></div>' +
+      '<div class="panel cols1" role="dialog" aria-label="\u0645\u0639\u0644\u0648\u0645\u0627\u062a \u0627\u0644\u062c\u0631\u0648\u0628"><span class="grab"></span>' +
+      '<div class="sheethead"><b>' + escape(currentGroup.name) + "</b></div>" +
+      '<p class="fine">' + escape(memberCountLabel(currentGroup)) + "</p>" +
+      members.map(member => '<div class="rowitem">' + avatarHtml(member, "sm") +
+        '<span class="rowbody"><span class="rowtop"><b>' + escape(member.name) + "</b></span>" +
+        (member.handle ? '<span class="rowsub" dir="ltr">@' + escape(member.handle) + "</span>" : "") +
+        "</span></div>").join("") +
+      "</div>";
+    sheetBox.hidden = false;
+  }
+
+  async function checkGroupIncoming() {
+    if (!live || !me || !groupIncomingCursor) return;
+    if (screen === "title" || screen === "signin" || screen === "signup") return;
+    try {
+      const rows = await liveRequest("/rest/v1/messages?select=id,sender_id,group_id,body,kind,created_at" +
+        "&group_id=not.is.null&sender_id=neq." + encodeURIComponent(me.id) +
+        "&deleted_at=is.null&created_at=gt." + encodeURIComponent(groupIncomingCursor) +
+        "&order=created_at.asc&limit=20");
+      if (!Array.isArray(rows) || !rows.length) return;
+      groupIncomingCursor = rows[rows.length - 1].created_at;
+      noteGroupIncoming(rows);
+    } catch (_) {}
+  }
+
+  function noteGroupIncoming(rows) {
+    let changed = false;
+    for (const row of rows) {
+      if (screen === "chat" && currentGroup && currentGroup.id === row.group_id) continue;
+      const group = groups.find(item => item.id === row.group_id);
+      if (!group) continue;
+      const what = row.kind === "image" ? "\u0635\u0648\u0631\u0629"
+        : row.kind === "voice" ? "\u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629"
+        : row.kind === "video" ? "\u0641\u064a\u062f\u064a\u0648"
+        : row.kind === "file" ? "\u0645\u0644\u0641"
+        : (row.body || "");
+      toast(group.name + " \u00b7 " + nameOf(row.sender_id) + ": " + what);
+      const key = groupKey(group.id);
+      unreadCounts.set(key, (unreadCounts.get(key) || 0) + 1);
+      changed = true;
+    }
+    if (!changed) return;
+    chime();
+    vibrate(10);
+    paintUnread();
+  }
+
+  const quoteHtmlV10 = quoteHtml;
+  quoteHtml = function (message, self) {
+    if (!currentGroup || !message || !message.reply_to_id) return quoteHtmlV10(message, self);
+    const parent = quotedParent(message);
+    const who = parent
+      ? (parent.sender_id === self ? "\u0627\u0646\u062a" : escape(nameOf(parent.sender_id)))
+      : "\u0631\u0633\u0627\u0644\u0629";
+    const text = parent ? snippetOf(parent) : "\u0645\u0634 \u0645\u062a\u0627\u062d\u0629 \u062f\u0644\u0648\u0642\u062a\u064a";
+    return '<span class="quote"><b>' + who + '</b><span dir="auto">' + escape(text) + "</span></span>";
+  };
+
+  const paintReplyStripV10 = paintReplyStrip;
+  paintReplyStrip = function () {
+    if (!currentGroup) return paintReplyStripV10();
+    const slot = view.querySelector("#replyslot");
+    if (!slot) return;
+    if (!replyTo) {
+      slot.innerHTML = "";
+      return;
+    }
+    const mine = replyTo.sender_id === me.id;
+    slot.innerHTML = '<div class="replystrip"><span class="rbar"></span><span class="rtext"><b>' +
+      (mine ? "\u0627\u0646\u062a" : escape(nameOf(replyTo.sender_id))) + '</b><span dir="auto">' +
+      escape(snippetOf(replyTo)) + "</span></span>" +
+      '<button type="button" class="rclose" data-action="cancel-reply" aria-label="\u0625\u0644\u063a\u0627\u0621 \u0627\u0644\u0631\u062f">' + iX + "</button></div>";
+  };
+
+  const startNotifierV10 = startNotifier;
+  startNotifier = function () {
+    startNotifierV10();
+    if (!live || !notifyTimer) return;
+    clearInterval(notifyTimer);
+    groupIncomingCursor = new Date().toISOString();
+    notifyTimer = setInterval(() => {
+      checkIncoming();
+      checkGroupIncoming();
+    }, 6000);
+  };
+
+  const barForV10 = barFor;
+  barFor = function (name) {
+    if (name === "chat" && currentGroup) {
+      return backBtn() +
+        '<span class="avatar sm">' + faceHtml({name:currentGroup.name}) + "</span>" +
+        '<div class="who"><b>' + escape(currentGroup.name) + "</b><small>" +
+        escape(memberCountLabel(currentGroup)) + "</small></div>" +
+        '<button type="button" class="iconbtn" data-action="group-info" aria-label="\u0645\u0639\u0644\u0648\u0645\u0627\u062a \u0627\u0644\u062c\u0631\u0648\u0628">' + iDots + "</button>";
+    }
+    if (name === "newgroup") return backBtn() + "<h1>\u062c\u0631\u0648\u0628 \u062c\u062f\u064a\u062f</h1>";
+    return barForV10(name);
+  };
+
+  const openChatV11 = openChat;
+  openChat = function (person) {
+    currentGroup = null;
+    return openChatV11(person);
+  };
+
+  const directoryV11 = directory;
+  directory = function () {
+    currentGroup = null;
+    return directoryV11();
+  };
+
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && screen === "chat" && currentGroup) openGroup(currentGroup);
+  });
+
+  const backV10 = actions.back;
+  Object.assign(actions, {
+    back: () => {
+      if (screen === "newgroup") return directory();
+      return backV10();
+    },
+    "new-group": () => newGroup(),
+    "open-group": holder => {
+      const group = groups.find(row => row.id === holder.dataset.group);
+      if (!group) throw Error("\u0627\u0644\u062c\u0631\u0648\u0628 \u062f\u0647 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0641\u064a \u0642\u0627\u064a\u0645\u062a\u0643.");
+      return openGroup(group);
+    },
+    "group-info": () => openGroupInfo()
+  });
+
   /* ---------- boot ---------- */
   try {
     document.addEventListener("pointerdown", pressed);
