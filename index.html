@@ -9,7 +9,7 @@
 /* theme boot: runs before first paint so the app opens in the right theme */
 (function () {
   try {
-    var pref = localStorage.getItem("bchat.theme.v1") || "auto";
+    var pref = localStorage.getItem("bchat.theme.v1") || "dark";
     var light = pref === "light" || (pref === "auto" && !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches));
     var root = document.documentElement;
     root.setAttribute("data-theme", light ? "light" : "dark");
@@ -1003,7 +1003,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_Rjkw7135pWksPgGKBAEoIA_yUPQygIp";
     {id:"light", label:"\u0641\u0627\u062a\u062d"},
     {id:"auto", label:"\u0632\u064a \u0627\u0644\u062a\u0644\u064a\u0641\u0648\u0646"}
   ];
-  let themePref = "auto";
+  let themePref = "dark";
 
   function systemPrefersLight() {
     try { return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches); }
@@ -1013,8 +1013,8 @@ const SUPABASE_ANON_KEY = "sb_publishable_Rjkw7135pWksPgGKBAEoIA_yUPQygIp";
   function readThemePref() {
     try {
       const saved = localStorage.getItem(themeKey);
-      return themeChoices.some(choice => choice.id === saved) ? saved : "auto";
-    } catch (_) { return "auto"; }
+      return themeChoices.some(choice => choice.id === saved) ? saved : "dark";
+    } catch (_) { return "dark"; }
   }
 
   function themeMode() {
@@ -1023,7 +1023,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_Rjkw7135pWksPgGKBAEoIA_yUPQygIp";
 
   function themeValueLabel() {
     const hit = themeChoices.find(choice => choice.id === themePref);
-    return hit ? hit.label : themeChoices[2].label;
+    return hit ? hit.label : themeChoices[0].label;
   }
 
   function paintTheme() {
