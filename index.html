@@ -880,6 +880,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_Rjkw7135pWksPgGKBAEoIA_yUPQygIp";
   const iPalette = '<svg viewBox="0 0 24 24" ' + stroke + '><circle cx="12" cy="12" r="8.6"/><circle cx="9" cy="10" r="1.15" fill="currentColor" stroke="none"/><circle cx="14.7" cy="9.5" r="1.15" fill="currentColor" stroke="none"/><circle cx="11.4" cy="15" r="1.15" fill="currentColor" stroke="none"/></svg>';
   const iCheck = '<svg viewBox="0 0 24 24" ' + stroke + '><path d="M5 12.6l4.6 4.6L19 7.6"/></svg>';
   const iTheme = '<svg viewBox="0 0 24 24" ' + stroke + '><circle cx="12" cy="12" r="4.4"/><path d="M12 3.1v2.2M12 18.7v2.2M3.1 12h2.2M18.7 12h2.2M5.7 5.7l1.6 1.6M16.7 16.7l1.6 1.6M18.3 5.7l-1.6 1.6M7.3 16.7l-1.6 1.6"/></svg>';
+  const iFlag = '<svg viewBox="0 0 24 24" ' + stroke + '><path d="M6 21V4.5M6 5h10.5l-1.6 3.6 1.6 3.6H6"/></svg>';
   const iExit = '<svg viewBox="0 0 24 24" ' + stroke + '><path d="M15 4.5h3.5A1.5 1.5 0 0120 6v12a1.5 1.5 0 01-1.5 1.5H15"/><path d="M10 8l-4 4 4 4M6 12h9"/></svg>';
   const emojiChoices = [
     "\u2764\ufe0f", "\ud83d\ude02", "\ud83d\ude2e", "\ud83d\ude22", "\ud83d\udd25", "\ud83d\udc4f"
@@ -3237,6 +3238,8 @@ function adoptHostGeometry(onChange) {
         '</span><span class="grow">\u0627\u0644\u0645\u0638\u0647\u0631</span><span class="mval">' + themeValueLabel() + '</span><span class="chev">' + iChevron + "</span></button>" +
       '<button type="button" data-action="notifications"><span class="mi">' + iBell +
         '</span><span class="grow">\u0627\u0644\u0625\u0634\u0639\u0627\u0631\u0627\u062a</span><span class="chev">' + iChevron + "</span></button>" +
+      '<button type="button" data-action="delete-account"><span class="mi red">' + iTrash +
+        '</span><span class="grow">' + "\u062d\u0630\u0641 \u0627\u0644\u062d\u0633\u0627\u0628" + "</span></button>" +
       '<button type="button" data-action="signout"><span class="mi red">' + iExit +
       '</span><span class="grow">\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div>' +
       '<p class="fine center">' + escape(me.email || "") + "</p></div>");
@@ -3541,6 +3544,104 @@ function adoptHostGeometry(onChange) {
     }
   }
 
+  /* ---------- reports ---------- */
+  let reportTarget = null;
+  const reportReasons = [
+    {id:"abuse", label:"\u0625\u0633\u0627\u0621\u0629 \u0623\u0648 \u062a\u0647\u062f\u064a\u062f"},
+    {id:"sexual", label:"\u0645\u062d\u062a\u0648\u0649 \u062c\u0646\u0633\u064a"},
+    {id:"spam", label:"\u0633\u0628\u0627\u0645 \u0623\u0648 \u0625\u0639\u0644\u0627\u0646\u0627\u062a"},
+    {id:"harass", label:"\u0645\u0636\u0627\u064a\u0642\u0629"},
+    {id:"other", label:"\u062d\u0627\u062c\u0629 \u062a\u0627\u0646\u064a\u0629"}
+  ];
+
+  function openReportSheet(messageId) {
+    if (!sheetBox) return;
+    const row = currentMessages.find(message => message.id === messageId);
+    if (!row) return;
+    reportTarget = messageId;
+    sheetBox.innerHTML = '<div class="backdrop" data-action="close-sheet"></div>' +
+      '<div class="panel cols1" role="dialog" aria-label="' + "\u0628\u0644\u0651\u063a \u0639\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629" + '"><span class="grab"></span>' +
+      '<div class="sheethead"><b>' + "\u0628\u0644\u0651\u063a \u0639\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629" + '</b>' +
+      '<button type="button" class="iconbtn" data-action="close-sheet" aria-label="' + "\u0625\u063a\u0644\u0627\u0642" + '">' + iX + "</button></div>" +
+      reportReasons.map(reason => '<button type="button" class="menurow" data-action="report-reason" data-reason="' + reason.id + '">' +
+        '<span class="mi">' + iFlag + '</span><span class="grow">' + reason.label + "</span></button>").join("") +
+      '<p class="fine">' + "\u0627\u0644\u0628\u0644\u0627\u063a \u0628\u064a\u0648\u0635\u0644 \u0644\u0635\u0627\u062d\u0628 \u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u0628\u0633\u060c \u0648\u0645\u0639\u0627\u0647 \u0646\u0633\u062e\u0629 \u0645\u0646 \u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0632\u064a \u0645\u0627 \u0647\u064a \u0639\u0646\u062f\u0643. \u0627\u0644\u0637\u0631\u0641 \u0627\u0644\u062a\u0627\u0646\u064a \u0645\u0634 \u0628\u064a\u0627\u062e\u062f \u0625\u0634\u0639\u0627\u0631." + "</p></div>";
+    sheetBox.hidden = false;
+  }
+
+  async function sendReport(reason) {
+    const id = reportTarget;
+    const row = currentMessages.find(message => message.id === id);
+    reportTarget = null;
+    closeSheet();
+    if (!id || !row || !reason) return;
+    if (!live) throw Error("\u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a \u0645\u062d\u062a\u0627\u062c\u0629 \u0646\u0633\u062e\u0629 \u0645\u062a\u0635\u0644\u0629.");
+    try {
+      await liveRequest("/rest/v1/bchat_reports", {
+        method:"POST",
+        body:{
+          reporter_id: me.id,
+          reported_id: row.sender_id || (peer && peer.id) || null,
+          message_id: id,
+          body_copy: String(row.body || "").slice(0, 2000),
+          reason: String(reason).slice(0, 40)
+        },
+        prefer:"return=minimal"
+      });
+    } catch (err) {
+      const detail = String((err && err.message) || "");
+      if (/could not find the table|schema cache|does not exist/i.test(detail)) {
+        throw Error("\u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a \u0645\u0634 \u0645\u062a\u0641\u0639\u0651\u0644\u0629 \u0639\u0644\u0649 \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u0644\u0633\u0647.");
+      }
+      throw err;
+    }
+    vibrate(10);
+    show("\u0648\u0635\u0644 \u0627\u0644\u0628\u0644\u0627\u063a. \u0634\u0643\u0631\u064b\u0627.");
+  }
+
+  /* ---------- deleting your own account ---------- */
+  async function deleteAccount() {
+    const ok = await askConfirm("\u062a\u062d\u0630\u0641 \u062d\u0633\u0627\u0628\u0643\u061f",
+      "\u0647\u064a\u062a\u0634\u0627\u0644 \u062d\u0633\u0627\u0628\u0643 \u0648\u0643\u0644 \u0631\u0633\u0627\u0626\u0644\u0643 \u0648\u062d\u0627\u0644\u0627\u062a\u0643 \u0646\u0647\u0627\u0626\u064a\u060c \u0648\u0645\u0634 \u0647\u064a\u0646\u0641\u0639 \u062a\u0631\u062c\u0639 \u062a\u0627\u0646\u064a.",
+      "\u0627\u062d\u0630\u0641 \u062d\u0633\u0627\u0628\u064a");
+    if (!ok) return;
+    if (!live) throw Error("\u062d\u0630\u0641 \u0627\u0644\u062d\u0633\u0627\u0628 \u0645\u062d\u062a\u0627\u062c \u0646\u0633\u062e\u0629 \u0645\u062a\u0635\u0644\u0629.");
+    try {
+      const [myMessages, myStories] = await Promise.all([
+        liveRequest("/rest/v1/messages?select=media_path&sender_id=eq." + encodeURIComponent(me.id) +
+          "&media_path=not.is.null&limit=500").catch(() => []),
+        liveRequest("/rest/v1/stories?select=media_path,audio_path&user_id=eq." + encodeURIComponent(me.id) +
+          "&limit=200").catch(() => [])
+      ]);
+      const jobs = [];
+      (myMessages || []).forEach(row => {
+        if (row.media_path) jobs.push(liveRequest("/storage/v1/object/chat-media/" + row.media_path, {method:"DELETE"}).catch(() => null));
+      });
+      (myStories || []).forEach(row => {
+        if (row.media_path) jobs.push(liveRequest("/storage/v1/object/stories/" + row.media_path, {method:"DELETE"}).catch(() => null));
+        if (row.audio_path) jobs.push(liveRequest("/storage/v1/object/stories/" + row.audio_path, {method:"DELETE"}).catch(() => null));
+      });
+      if (jobs.length) await Promise.all(jobs);
+    } catch (_) {}
+    try {
+      await liveRequest("/rest/v1/rpc/bchat_delete_me", {method:"POST", body:{}});
+    } catch (err) {
+      const message = String((err && err.message) || "");
+      if (/could not find the function|schema cache|does not exist/i.test(message)) {
+        throw Error("\u062d\u0630\u0641 \u0627\u0644\u062d\u0633\u0627\u0628 \u0645\u0634 \u0645\u062a\u0641\u0639\u0651\u0644 \u0639\u0644\u0649 \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u0644\u0633\u0647.");
+      }
+      throw err;
+    }
+    dropSession();
+    stopPolling();
+    stopNotifier();
+    signed.clear();
+    me = null;
+    peer = null;
+    drawAuth(false);
+    show("\u0627\u062a\u062d\u0630\u0641 \u062d\u0633\u0627\u0628\u0643 \u0648\u0643\u0644 \u0628\u064a\u0627\u0646\u0627\u062a\u0647.");
+  }
+
   const actions = {
     start: () => begin(),
     signin: () => drawAuth(false),
@@ -3635,6 +3736,9 @@ function adoptHostGeometry(onChange) {
     "dialog-yes": () => answerDialog(true),
     "dialog-no": () => answerDialog(false),
     "appearance": () => openAppearance(),
+    "report-message": holder => openReportSheet(holder.dataset.message),
+    "report-reason": holder => sendReport(holder.dataset.reason),
+    "delete-account": () => deleteAccount(),
     "theme": () => openTheme(),
     "set-theme": holder => setTheme(holder.dataset.themeId),
     "set-wall": holder => setWall(holder.dataset.wall),
@@ -3928,8 +4032,11 @@ function adoptHostGeometry(onChange) {
       '" aria-label="\u0631\u062f">' + iReply + "</button>" +
       '<button type="button" class="popact" data-action="forward-message" data-message="' + escape(messageId) +
       '" aria-label="\u062a\u062d\u0648\u064a\u0644">' + iForward + "</button>" +
-      (own ? '<button type="button" class="del" data-action="delete-message" data-message="' +
-        escape(messageId) + '" aria-label="\u062d\u0630\u0641 \u0627\u0644\u0631\u0633\u0627\u0644\u0629">' + iTrash + "</button>" : "");
+      (own
+        ? '<button type="button" class="del" data-action="delete-message" data-message="' +
+          escape(messageId) + '" aria-label="\u062d\u0630\u0641 \u0627\u0644\u0631\u0633\u0627\u0644\u0629">' + iTrash + "</button>"
+        : '<button type="button" class="del" data-action="report-message" data-message="' +
+          escape(messageId) + '" aria-label="' + "\u0628\u0644\u0651\u063a \u0639\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629" + '">' + iFlag + "</button>");
     reactBox.hidden = false;
     positionReactPop(bubble);
     requestAnimationFrame(() => positionReactPop(bubble));
