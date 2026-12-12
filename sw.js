@@ -1,6 +1,6 @@
 /* B.Chat service worker. Plain JS, no build step. Keep this file at the repo root,
    next to index.html, so its scope covers the whole app. */
-const VERSION = "bchat-v8-2";
+const VERSION = "bchat-v9-themes";
 const SHELL = ["./", "./manifest.webmanifest"];
 
 self.addEventListener("install", event => {
