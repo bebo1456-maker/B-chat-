@@ -389,6 +389,11 @@ button.avatar{border:0;padding:0;min-width:0;min-height:0}
 .bubble .spacer{display:inline-block;width:56px;height:1px;vertical-align:bottom}
 .bubble .stamp{position:absolute;right:12px;bottom:6px;font-size:10.5px;line-height:1;color:var(--faint);font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .bubble.mine .stamp{color:var(--mine-stamp)}
+.bubble .stamp .tick{display:inline-flex;align-items:center;margin-inline-end:3px;vertical-align:-2px;color:var(--faint)}
+.bubble .stamp .tick svg{width:18px;height:11px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+.bubble.mine .stamp .tick{color:var(--mine-stamp)}
+.bubble .stamp .tick.read,.bubble.mine .stamp .tick.read{color:var(--accent-hi)}
+.msg.mine .bubble .spacer{width:74px}
 .bubble.media{padding:4px}
 .bubble.photo-b .stamp{right:11px;bottom:9px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.5);color:#fff;backdrop-filter:blur(6px)}
 .bubble.voice-b{padding-bottom:4px}
@@ -1969,6 +1974,16 @@ function adoptHostGeometry(onChange) {
     return null;
   }
 
+  function chatRecency(person) {
+    const last = lastWith(person.id);
+    return last ? Date.parse(last.created_at) || 0 : 0;
+  }
+
+  function byRecency(a, b) {
+    return chatRecency(b) - chatRecency(a) ||
+      String(a.name || "").localeCompare(String(b.name || ""));
+  }
+
   function drawPeople() {
     const box = view.querySelector("#people");
     if (!box) return;
@@ -1977,6 +1992,7 @@ function adoptHostGeometry(onChange) {
     const matches = people.filter(person =>
       (person.name || "").toLocaleLowerCase().includes(filter) ||
       (person.handle || "").toLocaleLowerCase().includes(filter));
+    matches.sort(byRecency);
     if (!matches.length) {
       box.innerHTML = filter
         ? '<div class="empty"><span class="ico">' + iSearch + "</span><b>\u0645\u0641\u064a\u0634 \u0646\u062a\u0627\u0626\u062c</b>" +
@@ -2751,6 +2767,16 @@ function adoptHostGeometry(onChange) {
     return out.join("");
   }
 
+  const iTick = '<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M1.2 6.6l3.2 3.2L11 3.4"/></svg>';
+  const iTicks = '<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M1.2 6.6l3.2 3.2L11 3.4"/><path d="M8.2 9.8l1.4 1.4L18.8 3"/></svg>';
+
+  function tickHtml(message, mine) {
+    if (!mine || !live || !message || message.sending) return "";
+    const read = !!(message.read_at);
+    const delivered = read || !!(message.delivered_at);
+    return '<span class="tick' + (read ? " read" : "") + '">' + (delivered ? iTicks : iTick) + "</span>";
+  }
+
   function bubbleHtml(message, self, rows, prev) {
     const mine = message.sender_id === self;
     const kind = message.kind || "text";
@@ -2784,7 +2810,7 @@ function adoptHostGeometry(onChange) {
     return '<div class="msg' + (mine ? " mine" : "") + (start ? " first gap" : "") + (isNew ? " fresh" : "") + '">' +
       '<div class="bubble' + (mine ? " mine" : "") + shape + '" data-action="react" data-message="' +
       escape(message.id) + '">' + content +
-      '<span class="stamp" dir="ltr">' + escape(timeLabel(message.created_at)) + "</span></div>" +
+      '<span class="stamp" dir="ltr">' + tickHtml(message, mine) + escape(timeLabel(message.created_at)) + "</span></div>" +
       (counts ? '<div class="reactions">' + counts + "</div>" : "") + "</div>";
   }
 
@@ -3202,16 +3228,41 @@ function adoptHostGeometry(onChange) {
       (message.sender_id === b && message.receiver_id === a);
   }
 
+  /* delivered/read ticks: those columns only exist once he has run the SQL block.
+     Until then every query that asks for them fails, so we remember the answer
+     and quietly fall back to the old field list. */
+  let readStateOn = null;
+
+  function missingColumn(err) {
+    const text = String((err && (err.message || err.exactText)) || "") + " " + String((err && err.code) || "");
+    return /column|schema cache|does not exist|PGRST204|42703/i.test(text);
+  }
+
+  function messageFields() {
+    return "id,sender_id,receiver_id,body,kind,media_path,media_mime,media_duration,media_name,media_size,reply_to_id,forward_of_id,created_at,deleted_at" +
+      (readStateOn === false ? "" : ",delivered_at,read_at");
+  }
+
   function conversationPath(from,to) {
     return ("/rest/v1/messages?sender_id=eq." + encodeURIComponent(from) +
       "&receiver_id=eq." + encodeURIComponent(to) +
-      "&select=id,sender_id,receiver_id,body,kind,media_path,media_mime,media_duration,media_name,media_size,reply_to_id,forward_of_id,created_at,deleted_at" +
+      "&select=" + messageFields() +
       "&deleted_at=is.null" +
       "&order=created_at.desc,id.desc&limit=100");
   }
 
-  function directedMessages(from,to) {
-    return liveRequest(conversationPath(from,to));
+  async function directedMessages(from,to) {
+    try {
+      const rows = await liveRequest(conversationPath(from,to));
+      if (readStateOn === null) readStateOn = true;
+      return rows;
+    } catch (err) {
+      if (readStateOn !== false && missingColumn(err)) {
+        readStateOn = false;
+        return liveRequest(conversationPath(from,to));
+      }
+      throw err;
+    }
   }
 
   /* ---------- profile ---------- */
@@ -3802,6 +3853,29 @@ function adoptHostGeometry(onChange) {
   let notifyCtx = null;
   const unreadCounts = new Map();
 
+  function unreadKey() {
+    return "bchat.unread." + (me && me.id ? me.id : "guest");
+  }
+
+  function loadUnread() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(unreadKey()) || "{}");
+      unreadCounts.clear();
+      Object.keys(raw || {}).forEach(key => {
+        const value = Number(raw[key]) || 0;
+        if (value > 0) unreadCounts.set(key, value);
+      });
+    } catch (_) {}
+  }
+
+  function saveUnread() {
+    try {
+      const out = {};
+      unreadCounts.forEach((value, key) => { if (value > 0) out[key] = value; });
+      localStorage.setItem(unreadKey(), JSON.stringify(out));
+    } catch (_) {}
+  }
+
   function unreadTotal() {
     let total = 0;
     unreadCounts.forEach(value => { total += value; });
@@ -3809,6 +3883,7 @@ function adoptHostGeometry(onChange) {
   }
 
   function paintUnread() {
+    saveUnread();
     const total = unreadTotal();
     document.title = total ? "(" + total + ") B.Chat" : "B.Chat";
     document.querySelectorAll(".rowitem").forEach(row => {
@@ -3833,9 +3908,21 @@ function adoptHostGeometry(onChange) {
   }
 
   function clearUnread(personId) {
-    if (!personId || !unreadCounts.has(personId)) return;
-    unreadCounts.delete(personId);
-    paintUnread();
+    if (!personId) return;
+    if (unreadCounts.delete(personId)) paintUnread();
+    markReadOnServer(personId);
+  }
+
+  /* Tell the server this thread has been read, so the sender's ticks turn.
+     Silently does nothing until he has run the SQL block. */
+  function markReadOnServer(key) {
+    if (!live || !me || !key || String(key).indexOf("g:") === 0) return;
+    liveRequest("/rest/v1/rpc/bchat_mark_read", {method:"POST", body:{peer:key}, timeout:8000})
+      .then(() => {
+        if (readStateOn !== false) readStateOn = true;
+        messageSignature = null;
+      })
+      .catch(() => {});
   }
 
   function chime() {
@@ -3911,7 +3998,6 @@ function adoptHostGeometry(onChange) {
     clearInterval(notifyTimer);
     notifyTimer = null;
     notifyCursor = null;
-    unreadCounts.clear();
     paintUnread();
   }
   /* ---------- v8: reply, forward, files, video, presence, service worker, push ---------- */
@@ -5127,6 +5213,10 @@ function adoptHostGeometry(onChange) {
     const field = view.querySelector("#search");
     const filter = (field ? field.value : "").trim().toLocaleLowerCase();
     const matches = groups.filter(group => !filter || String(group.name || "").toLocaleLowerCase().includes(filter));
+    matches.sort((a, b) => {
+      const la = lastInGroup(a.id), lb = lastInGroup(b.id);
+      return (lb ? Date.parse(lb.created_at) || 0 : 0) - (la ? Date.parse(la.created_at) || 0 : 0);
+    });
     let html = matches.map(groupRowHtml).join("");
     if (!filter) {
       html += '<button type="button" class="rowitem groupnew" data-action="new-group">' +
@@ -5898,6 +5988,401 @@ function adoptHostGeometry(onChange) {
     },
     "nickname-clear": () => clearNickname()
   });
+
+  /* ---------- v17: unread that survives a restart, and real read state ---------- */
+  // The badge lives on the rows, so it has to be painted after every redraw.
+  const drawPeopleV17 = drawPeople;
+  drawPeople = function () {
+    drawPeopleV17();
+    paintUnread();
+  };
+
+  const loadFeedV16 = loadFeed;
+  loadFeed = async function () {
+    await loadFeedV16();
+    if (!live || !me) return;
+    loadUnread();
+    paintUnread();
+    // Tell senders their messages reached this device.
+    liveRequest("/rest/v1/rpc/bchat_mark_delivered", {method:"POST", body:{}, timeout:8000})
+      .catch(() => {});
+    // The server is the truth for 1:1 unread: messages sent to me that I have
+    // not opened. Group counts stay as the notifier left them.
+    try {
+      const rows = await liveRequest("/rest/v1/messages?select=sender_id&receiver_id=eq." +
+        encodeURIComponent(me.id) + "&read_at=is.null&deleted_at=is.null&limit=1000");
+      if (!Array.isArray(rows)) return;
+      if (readStateOn !== false) readStateOn = true;
+      const counts = new Map();
+      rows.forEach(row => counts.set(row.sender_id, (counts.get(row.sender_id) || 0) + 1));
+      Array.from(unreadCounts.keys()).forEach(key => {
+        if (String(key).indexOf("g:") !== 0) unreadCounts.delete(key);
+      });
+      counts.forEach((value, key) => unreadCounts.set(key, value));
+      paintUnread();
+    } catch (_) {
+      // read_at not there yet, or offline: keep whatever the device remembered.
+    }
+  };
+
+  /* ---------- v17: password recovery, change password, reports ---------- */
+  let passwordMode = "recover";
+
+  function drawNewPassword() {
+    const recovering = passwordMode === "recover";
+    setScreen("newpass",
+      '<div class="auth-head"><h1>' + (recovering ? "\u0643\u0644\u0645\u0629 \u0633\u0631 \u062c\u062f\u064a\u062f\u0629" : "\u063a\u064a\u0651\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631") + "</h1>" +
+      '<p class="sub">' + (recovering
+        ? "\u0627\u062e\u062a\u0627\u0631 \u0643\u0644\u0645\u0629 \u0633\u0631 \u062c\u062f\u064a\u062f\u0629 \u0648\u0627\u0643\u062a\u0628\u0647\u0627 \u0645\u0631\u062a\u064a\u0646."
+        : "\u0627\u0643\u062a\u0628 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u0644\u062c\u062f\u064a\u062f\u0629 \u0645\u0631\u062a\u064a\u0646.") + "</p></div>" +
+      '<form class="form" data-form="newpass">' +
+      '<label class="field"><span>\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u0644\u062c\u062f\u064a\u062f\u0629</span>' +
+      '<input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="6 \u062d\u0631\u0648\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644"></label>' +
+      '<label class="field"><span>\u0627\u0643\u062a\u0628\u0647\u0627 \u062a\u0627\u0646\u064a</span>' +
+      '<input name="confirm" type="password" required minlength="6" autocomplete="new-password" placeholder="\u0646\u0641\u0633 \u0627\u0644\u0643\u0644\u0645\u0629"></label>' +
+      '<button class="btn primary wide" type="submit">\u062d\u0641\u0638 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631</button></form>' +
+      (recovering ? "" : '<p class="fine center authfoot"><button type="button" class="link" data-action="back">\u0625\u0644\u063a\u0627\u0621</button></p>'));
+    const field = view.querySelector('input[name="password"]');
+    if (field) field.focus();
+  }
+
+  async function saveNewPassword(form) {
+    const password = String(form.elements.password.value || "");
+    const confirm = String(form.elements.confirm.value || "");
+    if (password.length < 6) throw Error("\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 6 \u062d\u0631\u0648\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644.");
+    if (password !== confirm) throw Error("\u0627\u0644\u0643\u0644\u0645\u062a\u064a\u0646 \u0645\u0634 \u0632\u064a \u0628\u0639\u0636.");
+    if (!session) throw Error("\u0627\u0641\u062a\u062d \u0627\u0644\u0644\u064a\u0646\u0643 \u0627\u0644\u0644\u064a \u062c\u0627\u0644\u0643 \u0641\u064a \u0627\u0644\u0625\u064a\u0645\u064a\u0644 \u062a\u0627\u0646\u064a.");
+    await liveRequest("/auth/v1/user", {method:"PUT", body:{password}, timeout:20000});
+    vibrate(12);
+    show("\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u062a\u063a\u064a\u0631\u062a.");
+    if (me) return profile();
+    drawAuth(false);
+  }
+
+  function drawForgot() {
+    setScreen("forgot",
+      '<div class="auth-head"><h1>\u0646\u0633\u064a\u062a \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631\u061f</h1>' +
+      '<p class="sub">\u0627\u0643\u062a\u0628 \u0628\u0631\u064a\u062f\u0643\u060c \u0648\u0647\u0646\u0628\u0639\u062a\u0644\u0643 \u0644\u064a\u0646\u0643 \u062a\u0639\u0645\u0644 \u0628\u064a\u0647 \u0643\u0644\u0645\u0629 \u0633\u0631 \u062c\u062f\u064a\u062f\u0629.</p></div>' +
+      '<form class="form" data-form="forgot">' +
+      '<label class="field"><span>\u0627\u0644\u0628\u0631\u064a\u062f</span>' +
+      '<input name="email" required type="email" maxlength="254" autocomplete="email" inputmode="email" placeholder="\u0628\u0631\u064a\u062f\u0643 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a"></label>' +
+      '<button class="btn primary wide" type="submit">\u0627\u0628\u0639\u062a \u0627\u0644\u0644\u064a\u0646\u0643</button></form>' +
+      '<p class="fine center authfoot"><button type="button" class="link" data-action="signin">\u0631\u062c\u0648\u0639 \u0644\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644</button></p>');
+    const field = view.querySelector('input[name="email"]');
+    if (field) field.focus();
+  }
+
+  async function sendReset(form) {
+    const email = String(form.elements.email.value || "").trim().toLowerCase();
+    if (!email) throw Error("\u0627\u0643\u062a\u0628 \u0628\u0631\u064a\u062f\u0643.");
+    if (!live) throw Error("\u0627\u0633\u062a\u0631\u062c\u0627\u0639 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0645\u062d\u062a\u0627\u062c \u0627\u0644\u0646\u0633\u062e\u0629 \u0627\u0644\u0645\u062a\u0635\u0644\u0629.");
+    await request("/auth/v1/recover", {method:"POST", body:{email}, timeout:20000});
+    show("\u0644\u0648 \u0627\u0644\u0628\u0631\u064a\u062f \u062f\u0647 \u0645\u0633\u062c\u0651\u0644 \u0639\u0646\u062f\u0646\u0627\u060c \u0627\u0644\u0644\u064a\u0646\u0643 \u062c\u0627\u0644\u0643 \u062f\u0644\u0648\u0642\u062a\u064a. \u0634\u0648\u0641 \u0627\u0644\u0625\u064a\u0645\u064a\u0644.");
+    drawAuth(false);
+  }
+
+  async function adoptRecoveryLink() {
+    const hash = String(location.hash || "");
+    if (hash.indexOf("type=recovery") < 0 && hash.indexOf("error_description") < 0) return;
+    const params = new URLSearchParams(hash.replace(/^#/, ""));
+    if (params.get("error_description")) {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+      drawAuth(false);
+      show("\u0627\u0644\u0644\u064a\u0646\u0643 \u062f\u0647 \u0627\u0646\u062a\u0647\u0649. \u0627\u0637\u0644\u0628 \u0644\u064a\u0646\u0643 \u062c\u062f\u064a\u062f.");
+      return;
+    }
+    const access = params.get("access_token");
+    const refresh = params.get("refresh_token");
+    if (!access) return;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    const seconds = Number(params.get("expires_in")) || 3600;
+    try {
+      const user = await request("/auth/v1/user", {token:access, timeout:20000});
+      if (!user || !user.id) throw Error("\u0627\u0644\u0644\u064a\u0646\u0643 \u0645\u0634 \u0635\u0627\u0644\u062d.");
+      saveSession({
+        access_token:access, refresh_token:refresh,
+        expires_in:seconds, expires_at:Math.floor(Date.now() / 1000) + seconds, user
+      });
+      await loadMe().catch(() => {});
+      passwordMode = "recover";
+      drawNewPassword();
+    } catch (err) {
+      drawAuth(false);
+      show("\u0627\u0644\u0644\u064a\u0646\u0643 \u062f\u0647 \u0645\u0634 \u0635\u0627\u0644\u062d \u0623\u0648 \u0627\u0646\u062a\u0647\u0649. \u0627\u0637\u0644\u0628 \u0644\u064a\u0646\u0643 \u062c\u062f\u064a\u062f.");
+    }
+  }
+
+  /* ---- reports: only the owner account can read them ---- */
+  let reportsAllowed = false;
+  let reportsChecked = false;
+
+  async function canReadReports() {
+    if (!live || !me) return false;
+    if (reportsChecked) return reportsAllowed;
+    reportsChecked = true;
+    try {
+      const probe = await liveRequest("/rest/v1/rpc/bchat_reports_list", {method:"POST", body:{}, timeout:8000});
+      if (!Array.isArray(probe)) throw Error("no");
+      reportsAllowed = true;
+    } catch (_) {
+      reportsAllowed = false;
+    }
+    return reportsAllowed;
+  }
+
+  async function drawReports() {
+    setScreen("reports", '<div class="stack pad"><p class="sub">\u0628\u0646\u062d\u0645\u0651\u0644 \u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a...</p></div>');
+    let rows = [];
+    try {
+      rows = await liveRequest("/rest/v1/rpc/bchat_reports_list", {method:"POST", body:{}, timeout:15000});
+    } catch (err) {
+      throw Error("\u0645\u0634 \u0642\u0627\u062f\u0631 \u0623\u0642\u0631\u0623 \u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a. \u062a\u0623\u0643\u062f \u0625\u0646\u0643 \u0639\u0644\u0649 \u062d\u0633\u0627\u0628 \u0635\u0627\u062d\u0628 \u0627\u0644\u062a\u0637\u0628\u064a\u0642.");
+    }
+    const label = reason => {
+      const hit = reportReasons.find(item => item.id === reason);
+      return hit ? hit.label : (reason || "\u0628\u0644\u0627\u063a");
+    };
+    setScreen("reports", '<div class="stack pad">' +
+      '<p class="sub">' + ((rows || []).length ? (rows.length + " \u0628\u0644\u0627\u063a") : "\u0645\u0641\u064a\u0634 \u0628\u0644\u0627\u063a\u0627\u062a \u0644\u0633\u0647") + "</p>" +
+      ((rows || []).length
+        ? '<div class="menu">' + rows.map(row =>
+            '<div class="reportrow"><b>' + escape(label(row.reason)) + "</b>" +
+            '<span class="fine">' + escape(shortWhen(row.created_at)) + "</span>" +
+            (row.body_copy ? '<p dir="auto">' + escape(String(row.body_copy).slice(0, 400)) + "</p>" : "") +
+            "</div>").join("") + "</div>"
+        : "") + "</div>");
+  }
+
+  /* ---- rows in ملفك ---- */
+  const profileV16 = profile;
+  profile = function () {
+    profileV16();
+    const menu = view.querySelector(".menu");
+    if (!menu) return;
+    const row = (action, icon, label, extra) =>
+      '<button type="button" class="menurow' + (extra || "") + '" data-action="' + action + '">' +
+      '<span class="mi">' + icon + "</span>" + '<span class="grow">' + label + "</span>" +
+      '<span class="chev">' + iChevron + "</span></button>";
+    const holder = document.createElement("div");
+    holder.innerHTML = row("change-password", iShield, "\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631");
+    menu.insertBefore(holder.firstChild, menu.querySelector('[data-action="delete-account"]'));
+    if (!live) return;
+    canReadReports().then(ok => {
+      if (!ok) return;
+      const current = view.querySelector(".menu");
+      if (!current || current.querySelector('[data-action="open-reports"]')) return;
+      const add = document.createElement("div");
+      add.innerHTML = row("open-reports", iFlag, "\u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a");
+      current.insertBefore(add.firstChild, current.querySelector('[data-action="delete-account"]'));
+    }).catch(() => {});
+  };
+
+  const barForV17 = barFor;
+  barFor = function (name) {
+    if (name === "newpass") return (me ? backBtn() : "") + "<h1>\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631</h1>";
+    if (name === "forgot") return backBtn() + "<h1>\u0646\u0633\u064a\u062a \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631</h1>";
+    if (name === "reports") return backBtn() + "<h1>\u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a</h1>";
+    return barForV17(name);
+  };
+
+  const backV17 = actions.back;
+  Object.assign(actions, {
+    back: () => {
+      if (screen === "forgot" || screen === "newpass") return drawAuth(false);
+      if (screen === "reports") return profile();
+      return backV17();
+    },
+    forgot: () => drawForgot(),
+    "change-password": () => {
+      passwordMode = "change";
+      return drawNewPassword();
+    },
+    "open-reports": () => drawReports()
+  });
+
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    const kind = form && form.dataset ? form.dataset.form : "";
+    if (kind !== "forgot" && kind !== "newpass") return;
+    event.preventDefault();
+    show("");
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    const run = kind === "forgot" ? sendReset(form) : saveNewPassword(form);
+    run.catch(error).finally(() => { if (submit && submit.isConnected) submit.disabled = false; });
+  });
+
+  setTimeout(() => { adoptRecoveryLink().catch(() => {}); }, 0);
+
+  /* ---------- v17: sign-in recovery link ---------- */
+  const drawAuthV17 = drawAuth;
+  drawAuth = function (signup) {
+    const out = drawAuthV17(signup);
+    if (signup || !live) return out;
+    const foot = view.querySelector(".authfoot");
+    if (!foot) return out;
+    const line = document.createElement("p");
+    line.className = "fine center authfoot";
+    line.innerHTML = '<button type="button" class="link" data-action="forgot">\u0646\u0633\u064a\u062a \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631\u061f</button>';
+    foot.parentNode.insertBefore(line, foot);
+    return out;
+  };
+
+  /* ---------- v17: offline outbox for text ---------- */
+  function outboxKey() {
+    return "bchat.outbox." + (me && me.id ? me.id : "guest");
+  }
+
+  function readOutbox() {
+    try {
+      const list = JSON.parse(localStorage.getItem(outboxKey()) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeOutbox(list) {
+    try { localStorage.setItem(outboxKey(), JSON.stringify(list)); } catch (_) {}
+  }
+
+  function queueOutbox(item) {
+    const list = readOutbox();
+    list.push({
+      id:"o" + Date.now() + Math.random().toString(36).slice(2, 7),
+      to:item.to, group:item.group || null, body:item.body,
+      reply:item.reply || null, at:new Date().toISOString()
+    });
+    writeOutbox(list);
+  }
+
+  function pendingHere() {
+    const key = currentGroup ? currentGroup.id : (peer && peer.id);
+    if (!key) return [];
+    return readOutbox().filter(item => item.to === key);
+  }
+
+  function pendingHtml(item) {
+    return '<div class="msg mine pendingmsg"><div class="bubble mine text">' +
+      '<span class="txt" dir="auto">' + escape(item.body) + '</span><span class="spacer"></span>' +
+      '<span class="stamp" dir="ltr">' + escape(timeLabel(item.at)) + "</span></div>" +
+      '<span class="pendingnote">\u0628\u064a\u062d\u0627\u0648\u0644 \u062a\u0627\u0646\u064a\u2026</span></div>';
+  }
+
+  function paintPending() {
+    const log = view.querySelector("#log");
+    const inner = log && log.querySelector(".loginner");
+    if (!inner) return;
+    inner.querySelectorAll(".pendingmsg").forEach(node => node.remove());
+    const list = pendingHere();
+    if (!list.length) return;
+    inner.insertAdjacentHTML("beforeend", list.map(pendingHtml).join(""));
+    log.scrollTop = log.scrollHeight;
+  }
+
+  let outboxTimer = null;
+
+  async function flushOutbox() {
+    if (!live || !me || !session) return;
+    const list = readOutbox();
+    if (!list.length) return;
+    let sent = false;
+    for (const item of list.slice()) {
+      try {
+        await postMessage({
+          sender_id:me.id,
+          receiver_id:item.group ? null : item.to,
+          group_id:item.group || null,
+          body:item.body,
+          kind:"text",
+          reply_to_id:item.reply || undefined
+        });
+        writeOutbox(readOutbox().filter(row => row.id !== item.id));
+        sent = true;
+      } catch (err) {
+        if (transientError(err)) return;
+        writeOutbox(readOutbox().filter(row => row.id !== item.id));
+      }
+    }
+    if (sent) {
+      messageSignature = null;
+      if (screen === "chat") {
+        refreshChat().then(paintPending).catch(() => {});
+      }
+    }
+  }
+
+  function startOutbox() {
+    if (outboxTimer) return;
+    outboxTimer = setInterval(() => { flushOutbox().catch(() => {}); }, 6000);
+    window.addEventListener("online", () => { flushOutbox().catch(() => {}); });
+    flushOutbox().catch(() => {});
+  }
+
+  const sendV17 = send;
+  send = async function (form) {
+    const input = form.elements.message;
+    const body = input ? input.value.trim() : "";
+    const key = currentGroup ? currentGroup.id : (peer && peer.id);
+    if (!live || !body || !key) return sendV17(form);
+    const payload = {
+      sender_id:me.id,
+      receiver_id: currentGroup ? null : peer.id,
+      group_id: currentGroup ? currentGroup.id : null,
+      body, kind:"text"
+    };
+    if (replyTo) payload.reply_to_id = replyTo.id;
+    try {
+      await postMessage(payload);
+    } catch (err) {
+      if (!transientError(err)) throw friendlySendError(err);
+      queueOutbox({to:key, group: currentGroup ? currentGroup.id : null, body, reply: replyTo ? replyTo.id : null});
+      if (input.value.trim() === body) { input.value = ""; input.style.height = ""; }
+      const sendBtn = form.querySelector(".send");
+      if (sendBtn) sendBtn.dataset.empty = "1";
+      replyTo = null;
+      paintReplyStrip();
+      vibrate(8);
+      show("\u0627\u0644\u0646\u062a \u0642\u0637\u0639. \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u062d\u0641\u0648\u0638\u0629 \u0648\u0647\u062a\u062a\u0628\u0639\u062a \u0644\u0648\u062d\u062f\u0647\u0627.");
+      paintPending();
+      return;
+    }
+    if (input.value.trim() === body) { input.value = ""; input.style.height = ""; }
+    const sendBtn = form.querySelector(".send");
+    if (sendBtn) sendBtn.dataset.empty = "1";
+    replyTo = null;
+    paintReplyStrip();
+    vibrate(12);
+    messageSignature = null;
+    await refreshChat();
+    const log = view.querySelector("#log");
+    if (log) log.scrollTop = log.scrollHeight;
+  };
+
+  const refreshV17 = refreshChat;
+  refreshChat = function () {
+    const task = refreshV17();
+    const after = () => { if (screen === "chat") paintPending(); };
+    if (task && typeof task.then === "function") return task.then(value => { after(); return value; });
+    after();
+    return task;
+  };
+
+  const openChatV17 = openChat;
+  openChat = function (person) {
+    const out = openChatV17(person);
+    startOutbox();
+    return out;
+  };
+
+  const openGroupV17 = openGroup;
+  openGroup = function (group) {
+    const out = openGroupV17(group);
+    startOutbox();
+    return out;
+  };
+
+  setTimeout(() => { startOutbox(); }, 1500);
 
   /* ---------- boot ---------- */
   try {
