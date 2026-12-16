@@ -6434,9 +6434,8 @@ function adoptHostGeometry(onChange) {
   /* ---------- settings that follow the account ---------- */
   const SET = {
     theme:null, font:null, wall:null, bubble:null, wallImage:null,
-    walls:{}, pin:null, muted:null, archived:null, locked:[],
-    lastSeen:"everyone", storyAudience:"everyone",
-    phone:null, phonePublic:true
+    walls:{}, muted:null, archived:null,
+    lastSeen:"everyone", storyAudience:"everyone"
   };
   let settingsState = "unknown"; // unknown | on | off
   let settingsLoaded = false;
@@ -6450,7 +6449,6 @@ function adoptHostGeometry(onChange) {
     Object.keys(raw).forEach(key => {
       const value = raw[key];
       if (key === "walls") { SET.walls = (value && typeof value === "object") ? value : {}; return; }
-      if (key === "pin") { SET.pin = value || null; return; }
       if (key === "locked") { SET.locked = Array.isArray(value) ? value.filter(Boolean) : []; return; }
       if (key in SET) SET[key] = value;
     });
@@ -6509,8 +6507,6 @@ function adoptHostGeometry(onChange) {
     };
     const font = localStorage.getItem(fontKey18());
     if (font) local.font = font;
-    const lock = readLock();
-    if (lock && lock.hash) local.pin = lock;
     settingsApply(local);
     applySettings();
     pushSettings(local);
@@ -6534,8 +6530,6 @@ function adoptHostGeometry(onChange) {
       if (Array.isArray(SET.muted)) prefs.muted = SET.muted.slice(0, 400);
       if (Array.isArray(SET.archived)) prefs.archived = SET.archived.slice(0, 400);
       if (Array.isArray(SET.muted) || Array.isArray(SET.archived)) savePrefs();
-      if (Array.isArray(SET.locked)) lockedIds = new Set(SET.locked);
-      if (SET.pin && SET.pin.hash && !hasPin()) writeLock(SET.pin);
       if (SET.phone && me) me.phone = SET.phone;
     } finally {
       applying = false;
@@ -6742,15 +6736,12 @@ function adoptHostGeometry(onChange) {
   const storePinV18 = storePin;
   storePin = async function (pin) {
     await storePinV18(pin);
-    const row = readLock();
-    SET.pin = row;
-    pushSettings({pin:row});
     if (pendingLockId) {
       const id = pendingLockId;
       pendingLockId = null;
       lockChat(id);
       unlockedIds.delete(id);
-      toast("المحادثة اتقفلت. مش هتبان في القايمة.");
+      toast("المحادثة اتقفلت على الجهاز ده. مش هتبان في القايمة، والقفل مش تشفير.");
     }
   };
 
@@ -6758,7 +6749,7 @@ function adoptHostGeometry(onChange) {
   openPinScreen = function (mode) {
     openPinScreenV18(mode);
     const sub = view.querySelector(".auth-head .sub");
-    if (sub) sub.textContent = "الرقم بيتحفظ على حسابك، فبيجيلك على أي تليفون جديد. مش بيتبعت في أي رسالة.";
+    if (sub) sub.textContent = "الرقم بيتحفظ على الجهاز ده بس، ومش بيتبعت للسيرفر ولا لأي حد. القفل ده حماية للجهاز مش تشفير للرسايل.";
   };
 
   /* ---------- locked chats ---------- */
@@ -6775,20 +6766,31 @@ function adoptHostGeometry(onChange) {
     return lockedIds.has(key) && !unlockedIds.has(key);
   }
 
+  function lockedKey18() {
+    return "bchat.locked." + (me && me.id ? me.id : "guest");
+  }
+
+  function saveLocked18() {
+    try { localStorage.setItem(lockedKey18(), JSON.stringify(Array.from(lockedIds))); } catch (_) {}
+  }
+
+  function readLocked18() {
+    try {
+      const list = JSON.parse(localStorage.getItem(lockedKey18()) || "[]");
+      lockedIds = new Set(Array.isArray(list) ? list.filter(Boolean) : []);
+    } catch (_) { lockedIds = new Set(); }
+  }
+
   function lockChat(id) {
     if (!id || !hasPin()) return;
-    const list = Array.from(new Set(Array.from(lockedIds).concat([String(id)])));
-    lockedIds = new Set(list);
-    SET.locked = list;
-    pushSettings({locked:list});
+    lockedIds = new Set(Array.from(lockedIds).concat([String(id)]));
+    saveLocked18();
   }
 
   function unlockChat(id) {
     const key = String(id);
-    const list = Array.from(lockedIds).filter(item => item !== key);
-    lockedIds = new Set(list);
-    SET.locked = list;
-    pushSettings({locked:list});
+    lockedIds = new Set(Array.from(lockedIds).filter(item => item !== key));
+    saveLocked18();
   }
 
   async function revealLockedWith(pin) {
@@ -7374,13 +7376,7 @@ function adoptHostGeometry(onChange) {
       '<div class="v18blk"><h2>مين يشوف حالاتك</h2>' +
       opt("privacy-stories", "everyone", "الكل", stories === "everyone") +
       opt("privacy-stories", "contacts", "الناس اللي بتكلمهم بس", stories === "contacts") + "</div>" +
-      '<div class="v18blk"><h2>رقم تليفونك</h2>' +
-      '<p class="fine">' + (SET.phone ? "الرقم المسجل: " + escape(SET.phone) : "مفيش رقم مسجل.") + "</p>" +
-      '<button type="button" class="menurow" data-action="open-phone"><span class="grow">' +
-      (SET.phone ? "تغيير الرقم" : "ضيف رقمك") + '</span><span class="chev">' + iChevron + "</span></button>" +
-      '<button type="button" class="menurow" data-action="phone-public"><span class="grow">يظهر في البحث بالرقم</span>' +
-      '<span class="mval">' + (SET.phonePublic === false ? "" : iCheck) + "</span></button></div>" +
-      '<p class="fine">لو قفلت الظهور في البحث، محدش هيلاقيك برقمك، لكن اللي عنده رقمك من قبل هيقدر يكلمك عادي.</p>' +
+      '<p class="fine">البحث برقم التليفون لسه مش شغال. البحث باسم المستخدم شغال عادي.</p>' +
       "</div>");
   }
 
@@ -7397,91 +7393,6 @@ function adoptHostGeometry(onChange) {
     drawPrivacy18();
     toast("اتحفظ.");
   }
-
-  /* ---------- phone number ---------- */
-  function openPhone18() {
-    setScreen("phone", '<div class="auth-head"><h1>رقم تليفونك</h1>' +
-      '<p class="sub">لو حطيته، الناس تقدر تلاقيك بيه في البحث لو انت سامح. مفيش حد بيشوفه غير اللي بيدوّر بنفس الرقم.</p></div>' +
-      '<form class="form" data-form="phone">' +
-      '<label class="field"><span>الرقم</span>' +
-      '<input name="phone" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="01xxxxxxxxx" value="' +
-      escape(SET.phone || "") + '"></label>' +
-      '<label style="display:flex;align-items:center;gap:10px;margin:12px 0;font-size:14px">' +
-      '<input type="checkbox" name="public"' + (SET.phonePublic === false ? "" : " checked") +
-      '> <span>اسمح إن الناس تلاقيني بالرقم ده</span></label>' +
-      '<button class="btn primary wide" type="submit">حفظ</button></form>' +
-      '<p class="fine center">لو حطيت رقم حد تاني، لازم يكون صاحبه موافق. الرقم بيظهر في البحث بس مش في ملفك العام.</p>');
-  }
-
-  async function savePhone18(form) {
-    if (!live) throw Error("الرقم محتاج الاتصال بالسيرفر.");
-    const value = String(form.elements.phone.value || "").trim();
-    const visible = !!(form.elements["public"] && form.elements["public"].checked);
-    let out;
-    try {
-      out = await rpc18("bchat_set_phone", {p_phone:value, p_public:visible});
-    } catch (err) {
-      if (missingSql(err)) throw needSql(err);
-      if (/phone taken/i.test(String(err.message || ""))) throw Error("الرقم ده مسجل على حساب تاني.");
-      if (/bad phone/i.test(String(err.message || ""))) throw Error("الرقم مش مظبوط. اكتبه بأرقام بس.");
-      throw err;
-    }
-    SET.phone = out && out.phone ? out.phone : null;
-    SET.phonePublic = !!(out && out.phone_public !== false);
-    pushSettings({phone:SET.phone, phonePublic:SET.phonePublic});
-    vibrate(12);
-    show("الرقم اتحفظ.");
-    drawPrivacy18();
-  }
-
-  async function findPhone18(form) {
-    if (!live) throw Error("البحث بالرقم محتاج الاتصال بالسيرفر.");
-    const value = String(form.elements.phone.value || "").trim();
-    const digits = value.replace(/\D/g, "");
-    if (digits.length < 8) throw Error("اكتب رقم صحيح.");
-    const slot = view.querySelector("#found");
-    if (slot) slot.innerHTML = '<div class="skelrow"><span class="skel dot"></span><span class="lines">' +
-      '<i class="skel"></i><i class="skel"></i></span></div>';
-    let rows = [];
-    try {
-      rows = await rpc18("bchat_find_phone", {p_phone:digits});
-    } catch (err) {
-      if (missingSql(err)) throw needSql(err);
-      throw err;
-    }
-    const found = (Array.isArray(rows) ? rows : []).filter(row => row && row.id)[0];
-    if (!slot) return;
-    if (!found) {
-      foundPerson = null;
-      slot.innerHTML = '<div class="empty"><span class="ico">' + iSearch + "</span><b>مفيش حد بالرقم ده</b>" +
-        "<p>اتأكد إن الرقم صح، وإن صاحبه سامح إن الناس تلاقيه بالرقم.</p></div>";
-      return;
-    }
-    if (found.id === me.id) {
-      foundPerson = null;
-      slot.innerHTML = '<div class="empty"><span class="ico">' + iPerson + "</span><b>ده رقمك انت</b>" +
-        "<p>جرّب رقم حد تاني.</p></div>";
-      return;
-    }
-    foundPerson = {id:found.id, name:found.name, handle:found.handle, bio:found.bio || "", avatar_url:found.avatar_url || ""};
-    slot.innerHTML = '<section class="found"><div class="head">' + avatarHtml(foundPerson, "lg") +
-      "<div><b>" + escape(foundPerson.name) + "</b>" +
-      '<span class="handle" dir="ltr">@' + escape(foundPerson.handle || "") + "</span></div></div>" +
-      '<button type="button" class="btn primary wide" data-action="start-chat">' + iChat + " ابدأ محادثة</button></section>";
-  }
-
-  const newChatV18 = newChat;
-  newChat = function () {
-    newChatV18();
-    const stack = view.querySelector(".stack");
-    if (!stack) return;
-    const holder = document.createElement("div");
-    holder.innerHTML = '<form class="form flush" data-form="findphone" style="margin-top:14px">' +
-      '<label class="field"><span>أو ابحث برقم التليفون</span>' +
-      '<input name="phone" type="tel" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx" autocomplete="off"></label>' +
-      '<button class="btn wide" type="submit">' + iSearch + " ابحث بالرقم</button></form>";
-    stack.appendChild(holder);
-  };
 
   /* ---------- devices ---------- */
   function deviceLabel18(agent) {
@@ -7560,14 +7471,13 @@ function adoptHostGeometry(onChange) {
   barFor = function (name) {
     if (name === "privacyset") return backBtn() + "<h1>الخصوصية</h1>";
     if (name === "devices") return backBtn() + "<h1>الأجهزة</h1>";
-    if (name === "phone") return backBtn() + "<h1>رقم التليفون</h1>";
     return barForV18(name);
   };
 
   const backV18 = actions.back;
   Object.assign(actions, {
     back: () => {
-      if (screen === "privacyset" || screen === "phone") return profile();
+      if (screen === "privacyset") return profile();
       if (screen === "devices") return profile();
       return backV18();
     },
@@ -7619,7 +7529,7 @@ function adoptHostGeometry(onChange) {
       unlockedIds.delete(peer.id);
       vibrate(12);
       await directory();
-      toast("المحادثة اتقفلت. مش هتبان في القايمة.");
+      toast("المحادثة اتقفلت على الجهاز ده. مش هتبان في القايمة، والقفل مش تشفير.");
     },
     "locked-hint": () => {
       show("المحادثات المقفولة مخفية. اكتب الرقم السري في خانة البحث عشان تظهر.");
@@ -7627,15 +7537,6 @@ function adoptHostGeometry(onChange) {
     "open-privacy": () => drawPrivacy18(),
     "privacy-lastseen": holder => setLastSeen(holder.dataset.value),
     "privacy-stories": holder => setStoryAudience(holder.dataset.value),
-    "open-phone": () => openPhone18(),
-    "phone-public": () => {
-      if (!SET.phone) { openPhone18(); return; }
-      SET.phonePublic = SET.phonePublic === false;
-      rpc18("bchat_set_phone", {p_phone:SET.phone, p_public:SET.phonePublic})
-        .then(() => pushSettings({phonePublic:SET.phonePublic}))
-        .catch(error);
-      drawPrivacy18();
-    },
     "open-devices": () => drawDevices18(),
     "device-revoke": holder => revokeDevice18(holder.dataset.session),
     "group-rename": () => renameGroup(),
@@ -7649,17 +7550,6 @@ function adoptHostGeometry(onChange) {
   });
 
   /* ---------- forms ---------- */
-  document.addEventListener("submit", event => {
-    const form = event.target;
-    const kind = form && form.dataset ? form.dataset.form : "";
-    if (kind !== "phone" && kind !== "findphone") return;
-    event.preventDefault();
-    show("");
-    const submit = form.querySelector('button[type="submit"]');
-    if (submit) submit.disabled = true;
-    const run = kind === "phone" ? savePhone18(form) : findPhone18(form);
-    run.catch(error).finally(() => { if (submit && submit.isConnected) submit.disabled = false; });
-  });
 
   /* the search box doubles as the key for locked chats */
   document.addEventListener("input", event => {
@@ -7714,11 +7604,13 @@ function adoptHostGeometry(onChange) {
   (function bootV18() {
     const saved = localStorage.getItem(fontKey18());
     if (saved) applyFont(saved);
-    try {
-      const raw = localStorage.getItem("bchat.locked." + (me && me.id ? me.id : "guest"));
-      if (raw) SET.locked = JSON.parse(raw) || [];
-    } catch (_) {}
   })();
+
+  const loadMeV18b = loadMe;
+  loadMe = async function () {
+    await loadMeV18b();
+    readLocked18();
+  };
 
   /* ---------- boot ---------- */
   try {
