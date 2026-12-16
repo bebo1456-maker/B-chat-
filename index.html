@@ -7394,6 +7394,27 @@ function adoptHostGeometry(onChange) {
     toast("اتحفظ.");
   }
 
+  /* last seen and typing go through the server rule, so hiding it works */
+  const readPeerStateV18 = readPeerState;
+  readPeerState = async function () {
+    if (!live || !peer || !me || presenceBusy || settingsState === "off") return readPeerStateV18();
+    presenceBusy = true;
+    try {
+      let out = null;
+      try {
+        out = await rpc18("bchat_peer_state", {p_peer:peer.id});
+      } catch (err) {
+        if (missingSql(err)) { settingsState = "off"; presenceBusy = false; return readPeerStateV18(); }
+        throw err;
+      }
+      peerTypingAt = out && out.typing_at ? Date.parse(out.typing_at) : 0;
+      peerSeenAt = (out && out.show_last_seen !== false && out.last_seen_at) ? Date.parse(out.last_seen_at) : 0;
+      paintPresence();
+    } finally {
+      presenceBusy = false;
+    }
+  };
+
   /* ---------- devices ---------- */
   function deviceLabel18(agent) {
     const text = String(agent || "");
